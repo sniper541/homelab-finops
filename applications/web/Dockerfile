@@ -15,9 +15,10 @@ ENV VITE_REGISTRATION_ENABLED=$VITE_REGISTRATION_ENABLED
 RUN npm test
 RUN npm run build
 
-FROM nginx:1.30.4-alpine@sha256:dc5069ad14f19660b141b21236140b91656bf89bbc3e2417c70ae650cd66104c
+# Official stable 1.30.9. Refresh the digest with a reviewed security update.
+FROM nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 
-RUN apk add --no-cache libuuid=2.42.3-r1 libexpat=2.11.0-r0
+RUN apk upgrade --no-cache
 
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/dist /usr/share/nginx/html
