@@ -153,75 +153,102 @@ def create_transaction(payload: TransactionCreateRequest, current_user: dict = D
     return transaction
 
 
+class HistoryFilter(RequestModel):
+    limit: int = 100
+    deleted: bool = False
+    offset: int = 0
+    search: str = ""
+    kind: Literal["income", "expense"] | None = None
+
+
+@app.post("/transactions/search")
+def search_transactions(filters: HistoryFilter, current_user: dict = Depends(get_current_user)):
+    # Keep financial search terms out of URL and access logs.
+    return history(current_user=current_user, **filters.model_dump())
+
+
 @app.get("/transactions")
-def get_transactions(
+def get_transactions(limit: int = 100, current_user: dict = Depends(get_current_user),
+                     deleted: bool = False, offset: int = 0):
+    return history(limit=limit, current_user=current_user, deleted=deleted, offset=offset)
+
+
+def history(
+    current_user: dict,
     limit: int = 100,
-    current_user: dict = Depends(get_current_user),
+    deleted: bool = False,
+    offset: int = 0,
+    search: str = "",
+    kind: Literal["income", "expense"] | None = None,
 ):
-    if limit < 1 or limit > 500:
-        raise HTTPException(status_code=400, detail="Limit must be between 1 and 500")
-
+    if not 1 <= limit <= 500 or not 0 <= offset <= 1000000 or len(search) > 100 or "\x00" in search:
+        raise HTTPException(400, "Invalid page or search")
+    term = search.strip()
     with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT
-                    t.id,
-                    t.amount,
-                    t.description,
-                    t.occurred_at,
-                    c.id,
-                    c.name,
-                    c.icon,
-                    c.type
-                FROM transactions t
-                JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
-                WHERE t.user_id = %s
-                ORDER BY t.occurred_at DESC
-                LIMIT %s
-                """,
-                (current_user["id"], limit),
-            )
-
-            rows = cur.fetchall()
+        conn.execute("SET LOCAL statement_timeout = '5s'")
+        rows = conn.execute("""
+            SELECT t.id, t.amount, t.description, t.occurred_at,
+                   c.id, c.name, c.icon, c.type, t.version, t.deleted_at,
+                   t.wallet_id, t.currency
+            FROM transactions t
+            JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
+            WHERE t.user_id = %s AND (t.deleted_at IS NOT NULL) = %s
+              AND (%s::text IS NULL OR c.type = %s)
+              AND (%s = '' OR strpos(lower(coalesce(t.description,'')), lower(%s)) > 0
+                           OR strpos(lower(c.name), lower(%s)) > 0)
+            ORDER BY t.deleted_at DESC, t.occurred_at DESC, t.id DESC
+            LIMIT %s OFFSET %s
+        """, (current_user["id"], deleted, kind, kind, term, term, term, limit, offset)).fetchall()
 
     return [
         {
-            "id": row[0],
-            "amount": float(row[1]),
-            "description": row[2],
-            "occurred_at": row[3],
-            "category": {
-                "id": row[4],
-                "name": row[5],
-                "icon": row[6],
-                "type": row[7],
-            },
+            "id": row[0], "amount": float(row[1]), "amount_text": str(row[1]),
+            "description": row[2], "occurred_at": row[3],
+            "category": {"id": row[4], "name": row[5], "icon": row[6], "type": row[7]},
+            "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11],
         }
         for row in rows
     ]
 
 
-@app.delete("/transactions/{transaction_id}")
-def delete_transaction(transaction_id: int, current_user: dict = Depends(get_current_user)):
+def change_visibility(uid: int, transaction_id: int, version: int, *, restore: bool):
+    if not (0 < transaction_id < 2**63 and 0 < version < 2**63-1):
+        raise HTTPException(422, "Invalid transaction or version")
     with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                DELETE FROM transactions
-                WHERE id = %s
-                  AND user_id = %s
-                RETURNING id
-                """,
-                (transaction_id, current_user["id"]),
-            )
+        conn.execute("SET LOCAL lock_timeout = '2s'")
+        row = conn.execute("""
+            UPDATE transactions
+            SET deleted_at = CASE WHEN %s THEN NULL ELSE now() END,
+                updated_at = now(), version = version + 1
+            WHERE id = %s AND user_id = %s AND version = %s
+              AND (deleted_at IS NOT NULL) = %s
+            RETURNING version
+        """, (restore, transaction_id, uid, version, restore)).fetchone()
+        if row is None:
+            owned = conn.execute("SELECT 1 FROM transactions WHERE id=%s AND user_id=%s",
+                                 (transaction_id, uid)).fetchone()
+            if owned:
+                raise HTTPException(409, "Transaction changed. Refresh first")
+            raise HTTPException(404, "Transaction not found")
+    return {"status": "restored" if restore else "deleted", "version": row[0]}
 
-            row = cur.fetchone()
 
-    if row is None:
-        raise HTTPException(status_code=404, detail="Transaction not found")
+@app.delete("/transactions/{transaction_id}")
+def delete_transaction(transaction_id: int, version: int = 1, current_user: dict = Depends(get_current_user)):
+    # Legacy clients may only delete an untouched record.
+    return change_visibility(current_user["id"], transaction_id, version, restore=False)
 
-    return {"status": "deleted"}
+
+# Separate POST path so a new client can never invoke hard deletion on an older API.
+@app.post("/transactions/{transaction_id}/trash")
+def trash_transaction(transaction_id: int, version: int, current_user: dict = Depends(get_current_user)):
+    return change_visibility(current_user["id"], transaction_id, version, restore=False)
+
+
+@app.post("/transactions/{transaction_id}/restore")
+def restore_transaction(transaction_id: int, version: int, current_user: dict = Depends(get_current_user)):
+    return change_visibility(current_user["id"], transaction_id, version, restore=True)
+
 
 @bot.post("/users/register")
 def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_telegram_id)):
@@ -462,7 +489,7 @@ def report_summary(current_user: dict = Depends(get_current_user)):
                     ), 0)
                 FROM transactions t
                 JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
-                WHERE t.user_id = %s
+                WHERE t.user_id = %s AND t.deleted_at IS NULL
                 """,
                 (user_id,),
             )
