@@ -18,10 +18,12 @@ import {
   RefreshCcw,
   ShieldCheck,
   Sparkles,
+  UserRound,
+  MonitorSmartphone,
   Wallet
 } from "lucide-react";
 import { getDashboardData } from "./api";
-import { AuthenticationError, keycloak, logout } from "./auth";
+import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets from "./Wallets";
 import AuthScreen from "./AuthScreen";
 import {
@@ -238,6 +240,14 @@ function Dashboard({
           <a href="#reports">
             <ShieldCheck aria-hidden="true" />
             Отчеты
+          </a>
+          <a href={profileUrl} target="_blank" rel="noopener noreferrer" title="Открыть профиль Keycloak в новой вкладке">
+            <UserRound aria-hidden="true" />
+            Профиль
+          </a>
+          <a href={sessionsUrl} target="_blank" rel="noopener noreferrer" title="Открыть активные устройства Keycloak в новой вкладке">
+            <MonitorSmartphone aria-hidden="true" />
+            Устройства
           </a>
         </nav>
 

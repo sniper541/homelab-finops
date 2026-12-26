@@ -18,6 +18,18 @@ describe("Keycloak session", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("uses the configured realm for account links without forwarding callback parameters", async () => {
+    window.location.hash = "#code=opaque&state=test";
+    vi.stubEnv("VITE_KEYCLOAK_URL", "https://sso.example.org/auth/");
+    try {
+      const { profileUrl, sessionsUrl } = await import("./auth");
+      expect(profileUrl).toBe("https://sso.example.org/auth/realms/finops/account/");
+      expect(sessionsUrl).toBe(profileUrl + "account-security/device-activity");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("initializes only once with standard flow and PKCE S256", async () => {
     const { initializeAuth } = await import("./auth");
     await Promise.all([initializeAuth(), initializeAuth()]);

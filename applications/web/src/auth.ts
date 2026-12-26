@@ -1,8 +1,13 @@
 import Keycloak from "keycloak-js";
 
+const issuerBase = (import.meta.env.VITE_KEYCLOAK_URL ?? "https://auth.sniper541.com").replace(/\/+$/, "");
+const realm = "finops";
+export const profileUrl = `${issuerBase}/realms/${realm}/account/`;
+export const sessionsUrl = `${profileUrl}account-security/device-activity`;
+
 export const keycloak = new Keycloak({
-  url: import.meta.env.VITE_KEYCLOAK_URL ?? "https://auth.sniper541.com",
-  realm: "finops",
+  url: issuerBase,
+  realm,
   clientId: "finops-web"
 });
 

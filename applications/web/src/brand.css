@@ -148,7 +148,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--terracotta); ou
 @media (max-width: 1080px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }
   .sidebar { height: auto; padding: 18px 24px; gap: 24px; }
-  .nav-list { justify-content: flex-end; }
+  .nav-list { justify-content: safe flex-end; }
   .content { padding: 28px 24px 40px; }
 }
 @media (max-width: 840px) {
@@ -163,7 +163,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--terracotta); ou
 }
 @media (max-width: 580px) {
   .sidebar { gap: 18px; padding: 20px 20px 12px; }
-  .nav-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+  .nav-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible; }
   .nav-list a { flex-direction: column; gap: 5px; padding: 8px 2px; font-size: 11px; min-height: 54px; }
   .nav-list a svg { width: 18px; height: 18px; }
   .content { padding: 24px 20px 36px; }
