@@ -4,3 +4,8 @@
 19.1. Добавлены startupProbe API, startup/readiness Kafka UI и FinOpsAPIUnavailable. Server dry run успешен, запрос обнаружил отказ. 43 теста backend прошли на одноразовом PostgreSQL 17 с временной зависимостью prometheus-client. CI и фактическую готовность проверить после push.
 
 19.3. Backend CI и Security для 65b7f61 прошли. Испытан dry run шести шаблонов. Новая admission policy ограничена их ServiceAccount и CREATE Pod. При отказе проверять события FailedCreate, не отключать общий webhook. Проверить typeChecking и dry run после синхронизации.
+
+## 19 → 20 · 26.12.2026
+Проверено d138b8d. Security прошёл, Backend CI и Bot CI успешны на 65b7f61 и b40f5e8. После GitOps 9/9 Synced Healthy, 40/40 Ready, API live и ready 200, без токена auth/me и transactions 401, Kafka UI 200 после двух редиректов. Шесть dry run инъекции успешны, у политики нет type warnings. FinOpsAPIUnavailable inactive / ok. PromQL 104, ошибок 0. Iowait при rollout до 68%. Реальные Telegram сообщения, вход и датаcорс требуют отдельной проверки.
+
+20.1. Пройдено 47 pytest на одноразовой PostgreSQL 17, включая три состояния legacy-таблицы и точность остатка. Рабочая БД без изменений. Следом проверить копию схемы, зашифрованный backup с restore и модель счетов. Не применять новые ревизии без проверенной копии.
