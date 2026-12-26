@@ -90,6 +90,14 @@ spec:
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: finops-kafka-kafka-bootstrap.kafka.svc.cluster.local:9092
 
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+
           readinessProbe:
             httpGet:
               path: /health/ready

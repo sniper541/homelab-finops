@@ -90,6 +90,19 @@ spec:
             - name: http
               containerPort: 8080
 
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            timeoutSeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
           resources:
             requests:
               cpu: 100m
