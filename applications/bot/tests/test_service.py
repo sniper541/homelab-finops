@@ -89,3 +89,27 @@ class PrivacyAndAmountTests(unittest.IsolatedAsyncioTestCase):
         for raw in ("nan","inf","0","-1","1.234","1e4","1 23","1000000000000","1,0.2",""):
             with self.assertRaises(ValueError):
                 main.parse_amount(raw)
+
+
+class LedgerCommandTests(unittest.IsolatedAsyncioTestCase):
+    async def test_private_balance_pagination(self):
+        message = AsyncMock()
+        update = SimpleNamespace(callback_query=None, effective_user=SimpleNamespace(id=123),
+                                 effective_message=message)
+        rows = [dict(id=i, name="Test", balance="-1234.0100", currency="RUB") for i in range(1,10)]
+        with patch.object(main, "api_request", AsyncMock(return_value=rows)) as api:
+            await main.balance(update, None)
+        api.assert_awaited_once_with("GET","/wallets",telegram_id=123,params={"after":0,"limit":9})
+        call = message.reply_text.call_args
+        self.assertEqual(call.args[0].count("-1 234,01 RUB"),8)
+        self.assertEqual(call.kwargs["reply_markup"].inline_keyboard[0][0].callback_data,"balance:8")
+
+    async def test_command_direction(self):
+        for command, expected in [("/income","income"), ("/expense@name","expense")]:
+            message = AsyncMock()
+            message.text = command
+            update = SimpleNamespace(callback_query=None, message=message, effective_message=message,
+                                     effective_user=SimpleNamespace(id=1))
+            context = SimpleNamespace(user_data={"user_id": 1})
+            self.assertEqual(await main.begin_transaction(update,context),main.AMOUNT)
+            self.assertEqual(context.user_data["transaction_type"],expected)

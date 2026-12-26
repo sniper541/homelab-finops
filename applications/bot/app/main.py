@@ -56,6 +56,10 @@ def main_menu():
                 InlineKeyboardButton("💸 Расход", callback_data="add_expense"),
             ],
             [
+                InlineKeyboardButton("💳 Счета", callback_data="balance:0"),
+                InlineKeyboardButton("🌐 Открыть приложение", url="https://app.sniper541.com/"),
+            ],
+            [
                 InlineKeyboardButton("📂 Категории", callback_data="categories"),
                 InlineKeyboardButton("📊 Отчёт", callback_data="report"),
             ],
@@ -131,17 +135,14 @@ async def begin_transaction(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     query = update.callback_query
-    await query.answer()
-
+    if query:
+        await query.answer()
+        income = query.data == "add_income"
+    else:
+        income = update.message.text.split()[0].split("@")[0].lower() == "/income"
     await ensure_user(update, context)
-
-    context.user_data["transaction_type"] = (
-        "income" if query.data == "add_income" else "expense"
-    )
-
-    await query.message.reply_text(
-        "Введите сумму:"
-    )
+    context.user_data["transaction_type"] = "income" if income else "expense"
+    await update.effective_message.reply_text("Введите сумму дохода:" if income else "Введите сумму расхода:")
 
     return AMOUNT
 
@@ -315,9 +316,10 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    if query:
+        await query.answer()
 
-    telegram_id = await ensure_user(update, context)
+    telegram_id = update.effective_user.id
 
     try:
         result = await api_request(
@@ -326,7 +328,7 @@ async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
             telegram_id=telegram_id,
         )
 
-        await query.message.reply_text(
+        await update.effective_message.reply_text(
             "📊 Общий отчёт\n\n"
             f"💰 Доходы: {result['income']}\n"
             f"💸 Расходы: {result['expense']}\n"
@@ -335,7 +337,7 @@ async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
     except Exception:
-        await query.message.reply_text(
+        await update.effective_message.reply_text(
             "Не удалось получить отчёт.",
             reply_markup=main_menu(),
         )
@@ -346,9 +348,10 @@ async def transactions(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     query = update.callback_query
-    await query.answer()
+    if query:
+        await query.answer()
 
-    telegram_id = await ensure_user(update, context)
+    telegram_id = update.effective_user.id
 
     try:
         result = await api_request(
@@ -379,13 +382,13 @@ async def transactions(
 
             text = "\n".join(lines)
 
-        await query.message.reply_text(
+        await update.effective_message.reply_text(
             text,
             reply_markup=main_menu(),
         )
 
     except Exception:
-        await query.message.reply_text(
+        await update.effective_message.reply_text(
             "Не удалось получить операции.",
             reply_markup=main_menu(),
         )
@@ -393,15 +396,53 @@ async def transactions(
 
 async def settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    if query:
+        await query.answer()
 
-    await query.message.reply_text(
+    await update.effective_message.reply_text(
         "⚙️ Настройки\n\n"
         "В MVP используются:\n"
         "• валюта: RUB\n"
         "• язык: RU\n"
         "• часовой пояс: Europe/Moscow\n\n"
         "Полноценные настройки добавим позже.",
+        reply_markup=main_menu(),
+    )
+
+
+async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if query:
+        await query.answer()
+    after = int(query.data.split(":")[1]) if query else 0
+    message = update.effective_message
+    try:
+        rows = await api_request("GET", "/wallets", telegram_id=update.effective_user.id,
+                                 params={"after": after, "limit": 9})
+        lines = ["Счета · остатки"]
+        for row in rows[:8]:
+            name = " ".join(row["name"].split())
+            amount = format(Decimal(row["balance"]), ",.2f").replace(",", " ").replace(".", ",")
+            lines.append(f"{name} · {amount} {row['currency']}")
+        buttons = []
+        if not rows:
+            lines.append("Здесь пока нет счетов. Добавьте счёт в приложении.")
+        else:
+            lines.append("\nУчтены начальные суммы и переводы. Операции без счёта в остаток не входят.")
+        if len(rows) > 8:
+            buttons.append([InlineKeyboardButton("Далее →", callback_data=f"balance:{rows[7]['id']}")])
+        buttons.append([InlineKeyboardButton("Открыть счета", url="https://app.sniper541.com/#wallets")])
+        await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons),
+                                 disable_web_page_preview=True)
+    except (httpx.HTTPError, KeyError, ValueError, RuntimeError):
+        await message.reply_text("Не удалось загрузить счета. Проверьте регистрацию через /start и повторите /balance.")
+
+
+async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.effective_message.reply_text(
+        "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
+        "/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
 
@@ -436,6 +477,7 @@ def main():
 
     transaction_handler = ConversationHandler(
         entry_points=[
+            CommandHandler(["income", "expense"], begin_transaction),
             CallbackQueryHandler(
                 begin_transaction,
                 pattern="^(add_income|add_expense)$",
@@ -470,6 +512,13 @@ def main():
     application.add_handler(CommandHandler("menu", menu))
 
     application.add_handler(transaction_handler)
+    application.add_handler(CommandHandler("balance", balance))
+    application.add_handler(CallbackQueryHandler(balance, pattern=r"^balance:[0-9]{1,19}$"))
+    application.add_handler(CommandHandler("help", help_menu))
+    application.add_handler(CommandHandler("history", transactions))
+    application.add_handler(CommandHandler("stats", report))
+    application.add_handler(CommandHandler("settings", settings))
+    application.add_handler(CommandHandler("cancel", cancel))
 
     application.add_handler(
         CallbackQueryHandler(categories, pattern="^categories$")
