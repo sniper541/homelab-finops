@@ -400,12 +400,14 @@ async def settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer()
 
     await update.effective_message.reply_text(
-        "⚙️ Настройки\n\n"
-        "В MVP используются:\n"
-        "• валюта: RUB\n"
-        "• язык: RU\n"
-        "• часовой пояс: Europe/Moscow\n\n"
-        "Полноценные настройки добавим позже.",
+        "⚙️ Профиль FinOps\n\n"
+        f"Telegram ID · {update.effective_user.id}\n"
+        "Войдите на app.sniper541.com и нажмите «Показать привязку». "
+        "Сравните номера самостоятельно. При несовпадении не вводите финансовые данные. "
+        "Отправлять ID или пароль в чат не нужно.\n\n"
+        "Счета — /balance. Профиль и устройства доступны на сайте.",
+        protect_content=True,
+        disable_web_page_preview=True,
         reply_markup=main_menu(),
     )
 

@@ -113,3 +113,19 @@ class LedgerCommandTests(unittest.IsolatedAsyncioTestCase):
             context = SimpleNamespace(user_data={"user_id": 1})
             self.assertEqual(await main.begin_transaction(update,context),main.AMOUNT)
             self.assertEqual(context.user_data["transaction_type"],expected)
+
+
+class SettingsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_settings_displays_verified_sender_only(self):
+        message = SimpleNamespace(reply_text=AsyncMock())
+        user = SimpleNamespace(id=543210, is_bot=False)
+        update = SimpleNamespace(effective_user=user, effective_message=message,
+                                 effective_chat=SimpleNamespace(type="private", id=user.id),
+                                 message=message, callback_query=None)
+        context = SimpleNamespace(user_data={"user_id": 999999})
+        await main.private_chat_only(update, context)
+        await main.settings(update, context)
+        call = message.reply_text.await_args
+        self.assertIn("543210", call.args[0])
+        self.assertNotIn("999999", call.args[0])
+        self.assertTrue(call.kwargs["protect_content"])
