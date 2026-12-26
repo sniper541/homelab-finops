@@ -41,3 +41,27 @@ def test_category_parent_requires_same_owner_and_type(users):
             with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
                 db.execute("INSERT INTO categories(user_id,type,name,parent_id) VALUES (%s,%s,'child',%s)", (owner,kind,parent))
         db.rollback()
+
+
+def test_web_identity_and_budget_tenant_limits(users):
+    a, b = [u["id"] for u in users]
+    with get_connection() as db:
+        db.execute("INSERT INTO users(keycloak_sub) VALUES (%s)", (str(uuid.uuid4()),))
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("INSERT INTO users DEFAULT VALUES")
+        def category(uid, kind):
+            return db.execute("INSERT INTO categories(user_id,type,name) VALUES (%s,%s,'test') RETURNING id",
+                              (uid,kind)).fetchone()[0]
+        def budget(cat, date="2028-02-01"):
+            db.execute("INSERT INTO monthly_budgets(user_id,category_id,period,currency,amount) VALUES (%s,%s,%s,'RUB',10)",
+                       (a,cat,date))
+        for cat in (category(b, "expense"), category(a, "income")):
+            with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
+                budget(cat)
+        budget(None)
+        with pytest.raises(psycopg.errors.UniqueViolation), db.transaction():
+            budget(None)
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            budget(None,"2028-02-29")
+        budget(category(a,"expense"))
+        db.rollback()
