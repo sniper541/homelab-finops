@@ -96,7 +96,15 @@ def upgrade() -> None:
         ),
     )
 
-    op.drop_table("transactions")
+    # 44640283e7f4 represented an optional pre-Alembic table.
+    # Fresh installations lack it. Never discard historical operations.
+    conn = op.get_bind()
+    schema = conn.exec_driver_sql("SELECT current_schema()").scalar_one()
+    if sa.inspect(conn).has_table("transactions", schema=schema):
+        conn.execute(sa.text("LOCK TABLE transactions IN ACCESS EXCLUSIVE MODE"))
+        if conn.execute(sa.text("SELECT EXISTS (SELECT 1 FROM transactions)")).scalar_one():
+            raise RuntimeError("Legacy transactions require a reviewed data migration")
+        op.drop_table("transactions", schema=schema)
 
     op.create_table(
         "transactions",

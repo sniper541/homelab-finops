@@ -47,9 +47,7 @@ def issue_token(monkeypatch):
 def migrated_db():
     # Never permit this destructive fixture to point at the production database.
     assert os.environ.get("POSTGRES_DB") == "finops_test", "Use a disposable finops_test database"
-    with get_connection() as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS transactions (id BIGSERIAL PRIMARY KEY)")
-    # The historical baseline represents a table that predates Alembic.
+    # Exercise the actual empty-database path, with no synthetic legacy table.
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
     yield
 
