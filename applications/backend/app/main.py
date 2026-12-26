@@ -9,6 +9,7 @@ from typing import Literal
 from app.auth import bot_telegram_id, get_bot_user, get_current_user
 from app.database import get_connection
 from app.kafka import publish_transaction_created
+from app.ledger import ledger_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 
 def reject_identity_override(request: Request):
@@ -501,4 +502,6 @@ def bot_summary(user: dict = Depends(get_bot_user)):
     return report_summary(current_user=user)
 
 
+app.include_router(ledger_router(get_current_user))
+bot.include_router(ledger_router(get_bot_user))
 app.include_router(bot)
