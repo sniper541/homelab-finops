@@ -108,18 +108,10 @@ def process_event(conn, event: dict) -> bool:
         inserted = cur.fetchone()
 
     if inserted is None:
-        logger.info("Duplicate ignored event_id=%s", event_id)
+        logger.info("Duplicate ignored")
         return False
 
-    logger.info(
-        "Processed event_id=%s type=%s transaction_id=%s user_id=%s amount=%s",
-        event_id,
-        event.get("event_type"),
-        event.get("transaction_id"),
-        event.get("user_id"),
-        event.get("amount"),
-    )
-
+    logger.info("Event accepted")
     return True
 
 
@@ -152,12 +144,12 @@ def main():
                 )
 
             except Exception:
-                logger.exception(
-                    "Event processing failed topic=%s partition=%s offset=%s",
-                    msg.topic(),
-                    msg.partition(),
-                    msg.offset(),
-                )
+                # Never advance past a failed record in this partition. On
+                # restart Kafka resumes at the committed offset. A DB commit
+                # followed by an offset failure is safe thanks to event_id.
+                logger.error("Processing stopped partition=%s offset=%s",
+                             msg.partition(), msg.offset())
+                raise SystemExit(1) from None
 
     finally:
         consumer.close()
