@@ -1,0 +1,2 @@
+# Этап 19 · 26.12.2026
+Проверен baseline 748c235. 9 Synced, 3 Progressing. API, bot и Kafka UI лишены инъекции Vault. Повторный server-side dry run всех трёх Pod подтвердил injected, init и mounts. 104 PromQL, шесть idle, 0 ошибок. Каталог processed_kafka_events совпадает с 0f1f327441cb. Следом восстановить готовность через GitOps, проверить endpoints и изолированные миграции. Согласовать получателя копий, канал уведомлений, Owner и открытие регистрации отдельно. Все пять критериев релиза FAIL.
