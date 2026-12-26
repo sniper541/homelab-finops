@@ -16,13 +16,13 @@ import {
   LogOut,
   PieChart,
   RefreshCcw,
-  Search,
   ShieldCheck,
   Sparkles,
   Wallet
 } from "lucide-react";
 import { getDashboardData } from "./api";
 import { AuthenticationError, keycloak, logout } from "./auth";
+import Wallets from "./Wallets";
 import AuthScreen from "./AuthScreen";
 import {
   formatCurrency,
@@ -255,10 +255,7 @@ function Dashboard({
           </div>
 
           <div className="topbar__actions">
-            <div className="search-box">
-              <Search aria-hidden="true" />
-              <span>История, категории, отчеты</span>
-            </div>
+            <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true" />Счета</a>
             <button className="primary-button" type="button" onClick={onRefresh} disabled={isLoading} aria-busy={isLoading}>
               <RefreshCcw aria-hidden="true" className={isLoading ? "is-spinning" : ""} />
               Обновить
@@ -279,7 +276,7 @@ function Dashboard({
             </Pill>
             <span className="balance-label">Баланс</span>
             <h2 className="balance-value">{formatCurrency(dashboard.summary.balance)}</h2>
-            <span className="balance-caption">Один экран, чтобы понять месяц без лишнего шума.</span>
+            <span className="balance-caption">Доходы за вычетом расходов за всё время.</span>
             <p>
               Ввод остается в Telegram, а здесь собраны баланс, динамика, категории, последние операции и статус
               отчетов.
@@ -295,20 +292,21 @@ function Dashboard({
           <StatCard
             label="Доходы"
             value={formatCurrency(dashboard.summary.income)}
-            helper="За выбранный период"
+            helper="За всё время"
             tone="income"
             icon={<ArrowUpRight aria-hidden="true" />}
           />
           <StatCard
             label="Расходы"
             value={formatCurrency(dashboard.summary.expense)}
-            helper="Контроль бюджета"
+            helper="За всё время"
             tone="expense"
             icon={<ArrowDownRight aria-hidden="true" />}
           />
         </section>
         </div>
 
+        <Wallets refresh={dashboard} />
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
@@ -317,14 +315,14 @@ function Dashboard({
           <section className="panel" id="reports">
             <div className="panel__header">
               <div>
-                <h2>Сводка за период</h2>
+                <h2>Сводка</h2>
               </div>
               <ShieldCheck aria-hidden="true" />
             </div>
 
             <div className="report-list">
               <div>
-                <span>Операций в выборке</span>
+                <span>Загружено операций</span>
                 <strong>{operationCount}</strong>
               </div>
               <div>
@@ -332,10 +330,10 @@ function Dashboard({
                 <strong>{activeCategories}</strong>
               </div>
               <div>
-                <span>Текущий период</span>
+                <span>Операции в выборке</span>
                 <strong>
                   <CalendarDays aria-hidden="true" />
-                  Месяц
+                  Последние 100
                 </strong>
               </div>
               <div className="report-list__ready">
