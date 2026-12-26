@@ -23,6 +23,7 @@ async function request(path:string, options:RequestInit={}) {
   const response=await fetch(base+path,{...options,cache:"no-store",headers:{
     ...options.headers, Authorization:"Bearer "+token, Accept:"application/json"
   }});
+  if(path==="/entries" && response.status===404)throw new Error("Счёт или категория недоступны. Обновите страницу.");
   if(!response.ok) throw new Error(response.status===409 ? "Данные изменились или название уже занято. Обновите список." :
     response.status===422 ? "Проверьте сумму, название и валюту." :
     response.status===401 || response.status===403 ? "Сессия истекла. Войдите заново." :
@@ -112,7 +113,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
     {loading?<p role="status">Загружаем счета…</p>:items.length?items.map(a=>{
       const Icon=Object.hasOwn(icons,a.icon)?icons[a.icon]:Wallet;
       return <div key={a.id} className="ledger-row">
-        <Icon color={a.color??colors[0]}/><div><strong>{a.name}</strong><small>{kinds[a.kind]}</small></div>
+        <Icon color={a.color??colors[0]}/><div><strong>{a.name}</strong><small>{kinds[a.kind]} · № {a.id}</small></div>
         <b>{moneyText(a.balance,a.currency)}</b>
         <button className="ghost-button" aria-label={"Изменить счёт "+a.name} onClick={()=>open("edit",a)}><Pencil/></button>
       </div>

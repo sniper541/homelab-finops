@@ -215,8 +215,8 @@ function Dashboard({
 
         <div className="bot-card">
           <Bot aria-hidden="true" />
-          <strong>Telegram остается быстрым вводом</strong>
-          <span>Web отвечает за обзор, отчеты и контроль бюджета.</span>
+          <strong>Как добавить операцию</strong>
+          <span>Откройте «Счета» и выберите «Добавить операцию». Для этого нужен активный рублёвый счёт.</span>
         </div>
       </aside>
 
@@ -250,8 +250,8 @@ function Dashboard({
             <h2 className="balance-value">{formatCurrency(dashboard.summary.balance)}</h2>
             <span className="balance-caption">Доходы за вычетом расходов за всё время.</span>
             <p>
-              Ввод остается в Telegram, а здесь собраны баланс, динамика, категории, последние операции и статус
-              отчетов.
+              Начальные остатки и переводы между своими счетами не влияют на этот итог.
+              Остаток каждого счёта показан в разделе «Счета».
             </p>
           </div>
           <div className="hero-meter" aria-label="Процент накоплений">

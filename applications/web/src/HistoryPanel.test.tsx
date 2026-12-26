@@ -17,8 +17,16 @@ it("keeps kopecks in dashboard totals",()=>{
 it("shows exact minor units without destructive actions in overview",()=>{
  const html=renderToStaticMarkup(<HistoryPanel transactions={[row]} refreshing={false} onRefresh={()=>{}}/>);
  expect(html).toContain("101,15 ₽");
+ expect(html).toContain("2026");
+ expect(html).toContain("Без счёта");
  expect(html).toContain("Корзина");
  expect(html).not.toContain("Подтвердить");
+});
+
+it("identifies an entry by wallet and origin",()=>{
+ const html=renderToStaticMarkup(<HistoryPanel transactions={[{...row,wallet_id:42,source:"web"}]} refreshing={false} onRefresh={()=>{}}/>);
+ expect(html).toContain("Счёт № 42");
+ expect(html).toContain("Web");
 });
 
 it("keeps search terms out of URLs and requests a look-ahead row",async()=>{

@@ -20,7 +20,7 @@ export default function AuthScreen({ message }: { message: string }) {
     <div className="welcome-layout">
       <section className="welcome-story" aria-labelledby="welcome-title">
         <h1 id="welcome-title">Ваши финансы.<br /><span>В ясной картине.</span></h1>
-        <p>Баланс, динамика и привычки — в одном пространстве. Вводите операции в Telegram, а здесь смотрите, как складывается месяц.</p>
+        <p>Записывайте доходы и расходы, следите за остатками на счетах и смотрите, на что уходят деньги.</p>
         <div className="welcome-ledger" aria-label="Возможности FinOps">
           <div><Wallet aria-hidden="true" /><span>Баланс</span><span>Всё под контролем</span></div>
           <div><ChartNoAxesCombined aria-hidden="true" /><span>Аналитика</span><span>Видеть главное</span></div>

@@ -134,7 +134,9 @@ export default function HistoryPanel({transactions, onRefresh, refreshing}: {
       const amount = moneyText(item.amount_text ?? item.amount.toFixed(2), item.currency ?? "₽");
       return <article className="history-item" key={item.id}>
         <div><strong>{item.description || item.category.name}</strong>
-          <small>{item.category.name} · {formatDate(item.occurred_at)}</small></div>
+          <small>{item.category.name} · {formatDate(item.occurred_at)}</small>
+          <small>№ {item.id}{item.source==="web"?" · Web":""}
+            {item.wallet_id ? " · Счёт № "+item.wallet_id : " · Без счёта"}</small></div>
         <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
         {filter && (confirm === item.id ? <div className="history-confirm">
           <span>{deleted ? "Вернуть операцию в баланс?" : "Переместить операцию в корзину? Сумма исключится из баланса."}</span>

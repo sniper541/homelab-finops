@@ -61,7 +61,9 @@ export default function NewEntry({accounts,categories,loading,send,onSaved}:Prop
       dialog.current?.close();
       onSaved();
     } catch (reason) {
-      setError(reason instanceof Error?reason.message:"Не удалось сохранить операцию.");
+      setError(reason instanceof TypeError || reason instanceof SyntaxError ?
+        "Ответ не получен. Повторите отправку без изменения полей или проверьте историю." :
+        reason instanceof Error?reason.message:"Не удалось сохранить операцию.");
     } finally {
       pending.current=false;
       setSaving(false);

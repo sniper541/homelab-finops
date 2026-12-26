@@ -9,6 +9,8 @@ export type Category = {
 };
 
 export type Transaction = {
+  wallet_id?: number | null;
+  source?: string;
   version?: number;
   amount_text?: string;
   deleted_at?: string | null;
@@ -59,6 +61,7 @@ export function formatCurrency(value: number): string {
 
 export function formatDate(value: string): string {
   return new Intl.DateTimeFormat("ru-RU", {
+    year: "numeric",
     day: "2-digit",
     month: "short",
     hour: "2-digit",
