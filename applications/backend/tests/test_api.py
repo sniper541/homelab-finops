@@ -23,3 +23,17 @@ async def test_personal_endpoints_require_bearer(client,method,path,body):
 
 async def test_old_public_registration_removed(client):
     assert (await client.post('/users/register',json={'telegram_id':1})).status_code == 404
+
+
+@pytest.mark.parametrize("origin,expected", [("https://app.sniper541.com",200),("https://untrusted.invalid",400)])
+async def test_wallet_preflight(client,origin,expected):
+    response=await client.options("/wallets/1",headers={
+        "Origin":origin, "Access-Control-Request-Method":"PUT",
+        "Access-Control-Request-Headers":"authorization,content-type,idempotency-key",
+    })
+    assert response.status_code == expected
+    if expected==200:
+        assert response.headers["access-control-allow-origin"] == origin
+        assert "PUT" in response.headers["access-control-allow-methods"]
+    else:
+        assert "access-control-allow-origin" not in response.headers
