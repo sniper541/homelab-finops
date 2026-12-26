@@ -53,3 +53,39 @@ class BotIdentityTests(unittest.IsolatedAsyncioTestCase):
             await service_auth.access_token()
             self.assertEqual(client.post.await_count,2)
             self.assertEqual(client.post.call_args.kwargs['data']['grant_type'],'client_credentials')
+
+
+class PrivacyAndAmountTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_direct_private_updates(self):
+        for kind, cid, uid, bot in [("group", -1, 2, False), ("supergroup", -2, 1, False),
+                                    ("private", 2, 1, False), ("private", 1, 1, True),
+                                    ("channel", -3, 1, False)]:
+            for callback in (True, False):
+                update = SimpleNamespace(effective_chat=SimpleNamespace(type=kind, id=cid),
+                                         effective_user=SimpleNamespace(id=uid, is_bot=bot),
+                                         callback_query=object() if callback else None,
+                                         message=None if callback else object())
+                with self.assertRaises(main.ApplicationHandlerStop):
+                    await main.private_chat_only(update, None)
+
+    async def test_inline_and_missing_sender_rejected(self):
+        with self.assertRaises(main.ApplicationHandlerStop):
+            await main.private_chat_only(SimpleNamespace(effective_chat=None, effective_user=None), None)
+
+    async def test_direct_message_and_callback(self):
+        for callback in (True, False):
+            update = SimpleNamespace(effective_chat=SimpleNamespace(type="private", id=7),
+                                     effective_user=SimpleNamespace(id=7, is_bot=False),
+                                     callback_query=object() if callback else None,
+                                     message=None if callback else object())
+            await main.private_chat_only(update, None)
+
+    def test_exact_input(self):
+        for raw, expected in [("1 200,50", "1200.50"), ("0.01", "0.01"),
+                              ("1 234,5", "1234.50"), ("999999999999.99", "999999999999.99")]:
+            self.assertEqual(main.parse_amount(raw), expected)
+
+    def test_ambiguous_or_out_of_range(self):
+        for raw in ("nan","inf","0","-1","1.234","1e4","1 23","1000000000000","1,0.2",""):
+            with self.assertRaises(ValueError):
+                main.parse_amount(raw)

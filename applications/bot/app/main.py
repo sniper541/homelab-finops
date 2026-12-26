@@ -1,10 +1,14 @@
 import os
+import re
+from decimal import Decimal
 
 import httpx
 from service_auth import access_token
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
+    ApplicationHandlerStop,
+    TypeHandler,
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
@@ -22,6 +26,26 @@ TELEGRAM_PROXY_URL = os.getenv(
 )
 
 AMOUNT, CATEGORY, DESCRIPTION = range(3)
+
+
+async def private_chat_only(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Run before every command, conversation step and callback."""
+    chat, user = update.effective_chat, update.effective_user
+    if (chat is None or chat.type != "private" or user is None
+            or user.is_bot or chat.id != user.id
+            or (update.message is None and update.callback_query is None)):
+        raise ApplicationHandlerStop
+
+
+def parse_amount(text: str) -> str:
+    """Return an exact NUMERIC(14,2) value without accepting exponents or rounding."""
+    value = text.strip().replace("\u00a0", " ").replace("\u202f", " ")
+    if not re.fullmatch(r"(?:[0-9]{1,12}|[0-9]{1,3}(?: [0-9]{3}){1,3})(?:[.,][0-9]{1,2})?", value):
+        raise ValueError("Invalid amount")
+    amount = Decimal(value.replace(" ", "").replace(",", "."))
+    if amount <= 0:
+        raise ValueError("Invalid amount")
+    return format(amount, ".2f")
 
 
 def main_menu():
@@ -127,9 +151,7 @@ async def receive_amount(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     try:
-        amount = float(update.message.text.replace(",", "."))
-        if amount <= 0:
-            raise ValueError
+        amount = parse_amount(update.message.text)
     except ValueError:
         await update.message.reply_text(
             "Введите положительное число, например: 1500"
@@ -409,6 +431,8 @@ def main():
         .get_updates_request(telegram_updates_request)
         .build()
     )
+
+    application.add_handler(TypeHandler(Update, private_chat_only), group=-1)
 
     transaction_handler = ConversationHandler(
         entry_points=[
