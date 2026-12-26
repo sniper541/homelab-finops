@@ -84,3 +84,14 @@ async def test_bot_boundary_and_identity(client,users,issue_token):
         conn.execute('UPDATE users SET is_active=false WHERE telegram_id=30303')
     assert (await client.post('/bot/users/register',headers=headers,json={})).status_code==403
     assert (await client.get('/bot/categories',headers=headers)).status_code==403
+
+
+async def test_exact_balance_after_cancellation(client, users, issue_token):
+    headers = bearer(issue_token, users[0])
+    for kind, amount in [("income", "999999999999.99"), ("expense", "999999999999.98")]:
+        cat = await category(client, headers, kind)
+        result = await client.post("/transactions", headers=headers,
+                                   json={"category_id": cat["id"], "amount": amount})
+        assert result.status_code == 200
+    summary = await client.get("/reports/summary", headers=headers)
+    assert summary.json()["balance"] == 0.01

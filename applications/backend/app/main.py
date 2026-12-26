@@ -467,8 +467,7 @@ def report_summary(current_user: dict = Depends(get_current_user)):
 
             row = cur.fetchone()
 
-    income = float(row[0])
-    expense = float(row[1])
+    income, expense = row  # PostgreSQL SUM(NUMERIC) returns Decimal.
 
     return {
         "income": income,
