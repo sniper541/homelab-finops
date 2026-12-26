@@ -3,6 +3,8 @@ import type { FormEvent } from "react";
 import { Wallet, CreditCard, Banknote, Landmark, PiggyBank, Coins, Pencil, Plus, ArrowLeftRight, X, Archive } from "lucide-react";
 import { getAccessToken } from "./auth";
 import "./wallets.css";
+import NewEntry from "./NewEntry";
+import type { Category } from "./domain";
 
 const kinds = { cash: "Наличные", card: "Карта", savings: "Накопительный счёт", deposit: "Вклад", electronic: "Электронный кошелёк", custom: "Другой" };
 const icons = { wallet: Wallet, card: CreditCard, cash: Banknote, bank: Landmark, savings: PiggyBank, coins: Coins };
@@ -28,7 +30,9 @@ async function request(path:string, options:RequestInit={}) {
   return response.json();
 }
 
-export default function Wallets({ refresh }: {refresh:object}) {
+export default function Wallets({ refresh, categories=[], onRefresh }: {
+  refresh:object; categories?:Category[]; onRefresh?:()=>void
+}) {
   const [items,setItems]=useState<Account[]>([]);
   const [archive,setArchive]=useState(false);
   const [mode,setMode]=useState<Mode>("create");
@@ -97,8 +101,12 @@ export default function Wallets({ refresh }: {refresh:object}) {
       <button className="ghost-button" aria-pressed={archive} onClick={()=>{setLoading(true);setNotice("");setArchive(!archive)}}><Archive/>{archive?"К активным":"Архив"}</button>
       {!archive && !loading && available.length>0 && <button className="ghost-button" onClick={()=>open("move")}><ArrowLeftRight/>Перевести</button>}
       {!archive && <button className="primary-button" onClick={()=>open("create")}><Plus/>Новый счёт</button>}
+      {!archive && <NewEntry accounts={items} categories={categories} loading={loading}
+        send={(body,key)=>request("/entries",{method:"POST",body,
+          headers:{"Content-Type":"application/json","Idempotency-Key":key}})}
+        onSaved={()=>{setNotice("Операция добавлена");setReload(v=>v+1);onRefresh?.()}} />}
     </div>
-    <p>Остатки учитывают начальные суммы и переводы. Операции без счёта остаются в общей сводке.</p>
+    <p>Доходы и расходы можно записать на рублёвый счёт. Остатки учитывают начальную сумму, переводы и операции по счёту. Записи без счёта входят только в сводку.</p>
     {notice && <p role="status">{notice}</p>}
     {error && !dialog.current?.open && <p role="alert">{error} <button className="ghost-button" onClick={()=>setReload(v=>v+1)}>Обновить</button></p>}
     {loading?<p role="status">Загружаем счета…</p>:items.length?items.map(a=>{

@@ -278,7 +278,7 @@ function Dashboard({
         </section>
         </div>
 
-        <Wallets refresh={dashboard} />
+        <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
