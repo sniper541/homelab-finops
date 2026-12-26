@@ -1,6 +1,6 @@
 import os
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from decimal import Decimal
@@ -10,6 +10,7 @@ from app.auth import bot_telegram_id, get_bot_user, get_current_user
 from app.database import get_connection
 from app.kafka import publish_transaction_created
 from app.ledger import ledger_router
+from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 
 def reject_identity_override(request: Request):
@@ -476,7 +477,8 @@ def report_summary(current_user: dict = Depends(get_current_user)):
         "balance": income - expense,
     }
 @app.get("/auth/me")
-def auth_me(current_user: dict = Depends(get_current_user)):
+def auth_me(response: Response, current_user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
     return current_user
 
 
@@ -505,3 +507,4 @@ def bot_summary(user: dict = Depends(get_bot_user)):
 app.include_router(ledger_router(get_current_user))
 bot.include_router(ledger_router(get_bot_user))
 app.include_router(bot)
+app.include_router(personal_router)
