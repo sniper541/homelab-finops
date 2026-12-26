@@ -74,7 +74,7 @@ spec:
 
       containers:
         - name: finops-bot
-          image: ghcr.io/sniper541/homelab-finops/finops-bot:8c7ddc30f4d2cc6233f7fe535a6ebadc5fc12647
+          image: ghcr.io/sniper541/homelab-finops/finops-bot:24df9b17e7cb832d31162807a902fa71a8ae93b2
           imagePullPolicy: Always
 
           command:
@@ -151,7 +151,7 @@ spec:
                 - ALL
 
         - name: ssh-proxy
-          image: ghcr.io/sniper541/homelab-finops/finops-ssh-proxy:8c7ddc30f4d2cc6233f7fe535a6ebadc5fc12647
+          image: ghcr.io/sniper541/homelab-finops/finops-ssh-proxy:24df9b17e7cb832d31162807a902fa71a8ae93b2
           imagePullPolicy: Always
 
           args:
