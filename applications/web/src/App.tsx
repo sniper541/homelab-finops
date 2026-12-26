@@ -25,6 +25,7 @@ import {
 import { getDashboardData } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets from "./Wallets";
+import PersonalData from "./PersonalData";
 import AuthScreen from "./AuthScreen";
 import {
   formatCurrency,
@@ -356,6 +357,7 @@ function Dashboard({
             </div>
           </section>
         </section>
+        <PersonalData />
       </section>
     </main>
   );
