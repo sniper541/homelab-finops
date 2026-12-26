@@ -1,0 +1,17 @@
+.history-tools,.history-confirm { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; }
+.history-tools input,.history-tools select { color:#e7f2ff; border:1px solid #405265; background:#0b1521; border-radius:12px; padding:10px; min-height:44px; max-width:100%; min-width:0; }
+.history-tools input { flex:1 1 210px; }
+.history-tools button[aria-pressed=true] { border-color:#92cef8; color:#b9e2ff; }
+.history-panel [role=status] { color:#98e6cc; }
+.history-panel [role=alert] { color:#ffb6bd; }
+.history-item { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:14px 0; border-top:1px solid #26394a; font-size:14px; }
+.history-item > div:first-child { flex:1 1 140px; min-width:0; overflow-wrap:anywhere; }
+.history-item small { color:#adc2d5; display:block; margin-top:5px; font-size:12px; }
+.history-item .amount { overflow-wrap:anywhere; white-space:normal; }
+.history-confirm { width:100%; margin:0; }
+.history-confirm span { flex-basis:100%; line-height:1.5; }
+@media(max-width:580px) {
+  .history-item > div:first-child { flex-basis:100%; }
+  .history-item .amount { flex:1; }
+  .history-tools .ghost-button,.history-confirm .ghost-button { padding:8px 12px; font-size:13px; }
+}

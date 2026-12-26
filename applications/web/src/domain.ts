@@ -9,6 +9,10 @@ export type Category = {
 };
 
 export type Transaction = {
+  version?: number;
+  amount_text?: string;
+  deleted_at?: string | null;
+  currency?: string | null;
   id: number;
   amount: number;
   description?: string | null;
@@ -48,7 +52,8 @@ export function formatCurrency(value: number): string {
   return new Intl.NumberFormat("ru-RU", {
     style: "currency",
     currency: "RUB",
-    maximumFractionDigits: 0
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2
   }).format(value);
 }
 

@@ -9,7 +9,6 @@ import {
   CalendarDays,
   Check,
   Clock3,
-  History,
   LayoutDashboard,
   LockKeyhole,
   LogIn,
@@ -25,11 +24,11 @@ import {
 import { getDashboardData } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets from "./Wallets";
+import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
 import AuthScreen from "./AuthScreen";
 import {
   formatCurrency,
-  formatDate,
   getCategoryTotals,
   getMonthlyTrend,
   getSavingsRate,
@@ -151,44 +150,6 @@ function CategoryBreakdown({ transactions }: { transactions: Transaction[] }) {
             </div>
           </div>
         ))}
-      </div>
-    </section>
-  );
-}
-
-function RecentTransactions({ transactions }: { transactions: Transaction[] }) {
-  return (
-    <section className="panel panel--wide" id="history">
-      <div className="panel__header">
-        <div>
-          <h2>Последние операции</h2>
-        </div>
-        <History aria-hidden="true" />
-      </div>
-
-      <div className="transactions">
-        {transactions.length === 0 && <p className="empty-state">Пока нет операций.</p>}
-        {transactions.slice(0, 8).map((transaction) => {
-          const isIncome = transaction.category.type === "income";
-
-          return (
-            <div className="transaction-row" key={transaction.id}>
-              <div className={`transaction-row__icon ${isIncome ? "is-income" : "is-expense"}`}>
-                {isIncome ? <ArrowUpRight aria-hidden="true" /> : <ArrowDownRight aria-hidden="true" />}
-              </div>
-              <div className="transaction-row__main">
-                <strong>{transaction.description || transaction.category.name}</strong>
-                <span>
-                  {transaction.category.name} · {formatDate(transaction.occurred_at)}
-                </span>
-              </div>
-              <strong className={isIncome ? "amount income" : "amount expense"}>
-                {isIncome ? "+" : "-"}
-                {formatCurrency(transaction.amount)}
-              </strong>
-            </div>
-          );
-        })}
       </div>
     </section>
   );
@@ -321,7 +282,7 @@ function Dashboard({
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
-          <RecentTransactions transactions={dashboard.transactions} />
+          <HistoryPanel transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
 
           <section className="panel" id="reports">
             <div className="panel__header">

@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from "react";
+import { History, RotateCcw, Trash2 } from "lucide-react";
+import { getAccessToken } from "./auth";
+import { formatDate } from "./domain";
+import type { Transaction } from "./domain";
+import { moneyText } from "./Wallets";
+import "./history.css";
+
+type Filter = { deleted: boolean; offset: number; kind: string; search: string };
+const initial = { deleted: false, offset: 0, kind: "", search: "" };
+const pageSize = 8;
+const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
+
+async function post(path: string, signal?: AbortSignal, data?: object) {
+  const token = await getAccessToken();
+  const response = await fetch(base + path, {
+    method: "POST", cache: "no-store", redirect: "error", signal,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: data ? JSON.stringify(data) : undefined
+  });
+  if (response.status === 409) throw new Error("Запись изменилась. Обновите список.");
+  if (response.status === 401 || response.status === 403) throw new Error("Войдите снова.");
+  if (!response.ok) throw new Error("Запрос не выполнен. Обновите список.");
+  return response.json();
+}
+
+export function searchHistory(filter: Filter, signal: AbortSignal) {
+  return post("/transactions/search", signal, { ...filter, kind: filter.kind || null, limit: pageSize + 1 });
+}
+
+export function changeHistory(item: Transaction, deleted: boolean) {
+  if (!Number.isSafeInteger(item.id) || !Number.isSafeInteger(item.version) ||
+      !item.version || item.version < 1 || Boolean(item.deleted_at) !== deleted)
+    throw new Error("Обновите список перед изменением.");
+  return post("/transactions/" + item.id + (deleted ? "/restore" : "/trash") + "?version=" + item.version);
+}
+
+export default function HistoryPanel({transactions, onRefresh, refreshing}: {
+  transactions: Transaction[]; onRefresh: () => void; refreshing: boolean
+}) {
+  const [filter, setFilter] = useState<Filter | null>(null);
+  const [rows, setRows] = useState<Transaction[]>([]);
+  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirm, setConfirm] = useState<number | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  const deleted = !!filter?.deleted;
+  const visible = filter ? rows : transactions;
+  const busy = pending || saving || refreshing;
+
+  function select(next: Filter | null) {
+    setConfirm(null);
+    setRows([]);
+    setMessage("");
+    setError("");
+    setFilter(next);
+  }
+  useEffect(() => {
+    setConfirm(null);
+    setPending(!!filter);
+    if (!filter) return;
+    const controller = new AbortController();
+    setError("");
+    setRows([]);
+    searchHistory(filter, controller.signal).then(result => {
+      if (!controller.signal.aborted) setRows(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("Не удалось загрузить историю. Обновите список.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setPending(false);
+    });
+    return () => controller.abort();
+  }, [filter, transactions]);
+
+  async function apply(item: Transaction) {
+    if (busy || lock.current || confirm !== item.id || !filter) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      await changeHistory(item, deleted);
+      setMessage(deleted ? "Операция восстановлена." : "Операция в корзине. Её можно восстановить.");
+      setRows([]);
+      setFilter({...filter, offset: rows.length === 1 ? Math.max(0,filter.offset-pageSize) : filter.offset});
+      onRefresh();
+    } catch (e) {
+      setError(e instanceof Error && !(e instanceof TypeError) ? e.message : "Проверьте результат после обновления.");
+    } finally {
+      lock.current = false;
+      setConfirm(null);
+      setSaving(false);
+    }
+  }
+
+  return <section className="panel panel--wide history-panel" id="history">
+    <div className="panel__header">
+      <h2>{deleted ? "Корзина" : filter ? "Все операции" : "Последние операции"}</h2>
+      <History aria-hidden="true"/>
+    </div>
+    <div className="history-tools">
+      <button className="ghost-button" disabled={saving} onClick={() => select(filter && !deleted ? null : {...initial})}>
+        {filter && !deleted ? "Свернуть" : "Все операции"}
+      </button>
+      <button className="ghost-button" disabled={saving} aria-pressed={deleted}
+        onClick={() => select(deleted ? null : {...initial, deleted:true})}>
+        <Trash2 aria-hidden="true"/>Корзина
+      </button>
+    </div>
+    {filter && <form className="history-tools" key={String(deleted)} onSubmit={event => {
+      event.preventDefault();
+      if (saving) return;
+      const data = new FormData(event.currentTarget);
+      select({ deleted, offset:0, search:String(data.get("search")).trim(), kind:String(data.get("kind")) });
+    }}>
+      <input type="search" name="search" aria-label="Категория или комментарий" autoComplete="off"
+        placeholder="Категория или комментарий" maxLength={100} defaultValue={filter.search}/>
+      <select aria-label="Тип операции" name="kind" defaultValue={filter.kind}>
+        <option value="">Все типы</option><option value="income">Доходы</option><option value="expense">Расходы</option>
+      </select>
+      <button className="ghost-button" disabled={saving}>Найти</button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+    {error && <p role="alert">{error} <button className="ghost-button" disabled={saving}
+      onClick={() => select(filter && {...filter})}>Обновить</button></p>}
+    {pending && <p role="status">Загружаем историю…</p>}
+    {!pending && !error && !visible.length && <p className="empty-state">
+      {filter?.search || filter?.kind || filter?.offset ? "Ничего не найдено." : deleted ? "Корзина пуста." : "Пока нет операций."}
+    </p>}
+    {visible.slice(0,pageSize).map(item => {
+      const income = item.category.type === "income";
+      const amount = moneyText(item.amount_text ?? item.amount.toFixed(2), item.currency ?? "₽");
+      return <article className="history-item" key={item.id}>
+        <div><strong>{item.description || item.category.name}</strong>
+          <small>{item.category.name} · {formatDate(item.occurred_at)}</small></div>
+        <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
+        {filter && (confirm === item.id ? <div className="history-confirm">
+          <span>{deleted ? "Вернуть операцию в баланс?" : "Переместить операцию в корзину? Сумма исключится из баланса."}</span>
+          <button className="ghost-button" disabled={busy} onClick={() => setConfirm(null)}>Отмена</button>
+          <button className="ghost-button" disabled={busy} onClick={() => apply(item)}>Подтвердить</button>
+        </div> : <button className="ghost-button" disabled={busy || !item.version || !!error}
+          aria-label={(deleted ? "Восстановить" : "В корзину") + " · " + item.category.name + " " + amount}
+          onClick={() => setConfirm(item.id)}>
+          {deleted ? <RotateCcw aria-hidden="true"/> : <Trash2 aria-hidden="true"/>}
+        </button>)}
+      </article>;
+    })}
+    {filter && (filter.offset > 0 || rows.length > pageSize) && <div className="history-tools">
+      <button className="ghost-button" disabled={busy || filter.offset === 0}
+        onClick={() => select({...filter,offset:filter.offset-pageSize})}>Назад</button>
+      <span>{1+filter.offset/pageSize}</span>
+      <button className="ghost-button" disabled={busy || rows.length <= pageSize}
+        onClick={() => select({...filter,offset:filter.offset+pageSize})}>Далее</button>
+    </div>}
+  </section>;
+}
