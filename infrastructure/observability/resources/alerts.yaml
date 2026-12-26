@@ -27,6 +27,14 @@ spec:
             description: Более пяти перезапусков контейнеров Pod за 15 минут. Проверьте события Kubernetes, лимиты памяти и задержки диска.
         # Node, filesystem, CrashLoop and deployment alerts are already supplied
         # by kube-prometheus-stack. These rules add application-specific signals.
+        - alert: FinOpsBotUnavailable
+          expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-bot"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-bot"})
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Бот FinOps не готов
+            description: Проверьте запуск бота и локальный SOCKS, статус ssh-proxy и доступность его сервера. Не выводите токены и не отключайте проверку ключа хоста.
         - alert: FinOpsAPIUnavailable
           expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"})
           for: 2m

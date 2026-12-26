@@ -7,6 +7,9 @@ metadata:
 
 spec:
   replicas: 1
+  # Only one Telegram long poller may be active for the token.
+  strategy:
+    type: Recreate
 
   selector:
     matchLabels:
@@ -82,16 +85,18 @@ spec:
               export KEYCLOAK_CLIENT_SECRET="$(cat /vault/secrets/keycloak-client-secret)"
 
               echo "Waiting for SOCKS proxy on 127.0.0.1:1080..."
-              until python - <<'PY'
-              import socket
-              s = socket.socket()
-              s.settimeout(1)
-              s.connect(("127.0.0.1", 1080))
-              s.close()
+              python - <<'PY'
+              import socket, time
+              while True:
+                  try:
+                      with socket.create_connection(("127.0.0.1",1080),timeout=2) as sock:
+                          sock.sendall(bytes([5,1,0]))
+                          if sock.recv(2,socket.MSG_WAITALL) == bytes([5,0]):
+                              break
+                  except OSError:
+                      pass
+                  time.sleep(5)
               PY
-              do
-                sleep 1
-              done
 
               echo "SOCKS proxy is ready"
               exec python app/main.py
@@ -105,6 +110,27 @@ spec:
 
             - name: TELEGRAM_PROXY_URL
               value: "socks5://127.0.0.1:1080"
+
+          # PID 1 must have left the startup wait. This only tests local SOCKS,
+          # not the availability of the external Telegram service.
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - |
+                  import socket, sys
+                  if b"app/main.py" not in open("/proc/1/cmdline","rb").read().split(bytes([0])):
+                      sys.exit(1)
+                  try:
+                      with socket.create_connection(("127.0.0.1",1080),timeout=2) as sock:
+                          sock.sendall(bytes([5,1,0]))
+                          sys.exit(0 if sock.recv(2,socket.MSG_WAITALL) == bytes([5,0]) else 1)
+                  except OSError:
+                      sys.exit(1)
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 2
 
           resources:
             requests:
