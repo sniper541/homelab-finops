@@ -2,14 +2,14 @@ import os
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from decimal import Decimal
 from typing import Literal
 
 from app.auth import bot_telegram_id, get_bot_user, get_current_user
 from app.database import get_connection
 from app.kafka import publish_transaction_created
-from app.ledger import ledger_router
+from app.ledger import Key, ledger_router, once, scoped
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 
@@ -153,6 +153,63 @@ def create_transaction(payload: TransactionCreateRequest, current_user: dict = D
     return transaction
 
 
+class Entry(RequestModel):
+    wallet_id: int = Field(gt=0, le=2**63-1)
+    type: Literal["income", "expense"]
+    category_id: int | None = Field(default=None, gt=0, le=2**63-1)
+    new_category: str | None = Field(default=None, max_length=100)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    occurred_at: AwareDatetime
+    description: str | None = Field(default=None, max_length=500)
+
+
+@app.post("/entries")
+def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user)):
+    uid = user["id"]
+    name = (payload.new_category or "").strip()
+    if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
+        raise HTTPException(422, "Choose one category")
+    event = {}
+    with get_connection() as db, scoped(db, uid) as cur:
+        def insert():
+            wallet = cur.execute("""
+                SELECT currency FROM wallets WHERE user_id=%s AND id=%s
+                AND archived_at IS NULL FOR SHARE
+            """, (uid, payload.wallet_id)).fetchone()
+            if not wallet:
+                raise HTTPException(404, "Active wallet not found")
+            if wallet["currency"] != "RUB":
+                raise HTTPException(422, "Only RUB entries supported")
+            if name:
+                category = cur.execute("""
+                    INSERT INTO categories(user_id,type,name) VALUES (%s,%s,%s)
+                    ON CONFLICT (user_id,type,name) DO NOTHING RETURNING id
+                """, (uid, payload.type, name)).fetchone()
+                if not category:
+                    raise HTTPException(409, "Category already exists")
+            else:
+                category = cur.execute("""
+                    SELECT id FROM categories WHERE user_id=%s AND type=%s AND id=%s
+                    AND is_active FOR SHARE
+                """, (uid, payload.type, payload.category_id)).fetchone()
+                if not category:
+                    raise HTTPException(404, "Active category not found")
+            row = cur.execute("""
+                INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
+                                         wallet_id,currency,source)
+                VALUES (%s,%s,%s,%s,%s,%s,'RUB','web')
+                RETURNING id,user_id,category_id,amount,description,occurred_at,created_at
+            """, (uid, category["id"], payload.amount, payload.description,
+                  payload.occurred_at, payload.wallet_id)).fetchone()
+            event.update(row, amount=float(row["amount"]))
+            return row["id"]
+
+        result = once(cur, uid, "entry", key, payload, insert)
+    if event:
+        publish_transaction_created(event)
+    return result
+
+
 class HistoryFilter(RequestModel):
     limit: int = 100
     deleted: bool = False
@@ -189,7 +246,7 @@ def history(
         rows = conn.execute("""
             SELECT t.id, t.amount, t.description, t.occurred_at,
                    c.id, c.name, c.icon, c.type, t.version, t.deleted_at,
-                   t.wallet_id, t.currency
+                   t.wallet_id, t.currency, t.source
             FROM transactions t
             JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
             WHERE t.user_id = %s AND (t.deleted_at IS NOT NULL) = %s
@@ -205,7 +262,7 @@ def history(
             "id": row[0], "amount": float(row[1]), "amount_text": str(row[1]),
             "description": row[2], "occurred_at": row[3],
             "category": {"id": row[4], "name": row[5], "icon": row[6], "type": row[7]},
-            "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11],
+            "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11], "source": row[12],
         }
         for row in rows
     ]
