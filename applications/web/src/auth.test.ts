@@ -111,6 +111,17 @@ describe("Keycloak session", () => {
     expect(adapter.logout).toHaveBeenCalledWith(options);
   });
 
+  it("only requests Telegram explicitly and never forwards callback input", async () => {
+    window.location.search = "?kc_idp_hint=other&redirect_uri=https://example.org/";
+    window.location.hash = "#error=access_denied";
+    const { login } = await import("./auth");
+    await login("telegram");
+    await login();
+    const redirectUri = "https://app.sniper541.com/";
+    expect(adapter.login.mock.calls).toEqual([[{ redirectUri, idpHint: "telegram" }], [{ redirectUri }]]);
+    expect(window.sessionStorage.removeItem).toHaveBeenCalledWith("finops.signed-out");
+  });
+
   it("delegates registration to the standard adapter without collecting credentials", async () => {
     const { register } = await import("./auth");
     await register();

@@ -1,15 +1,16 @@
 import { useState } from "react";
-import { ArrowUpRight, ChartNoAxesCombined, Wallet } from "lucide-react";
+import { ArrowUpRight, ChartNoAxesCombined, Send, Wallet } from "lucide-react";
 import { login } from "./auth";
 
 export default function AuthScreen({ message }: { message: string }) {
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<"standard" | "telegram" | null>(null);
   const [error, setError] = useState("");
-  async function signIn() {
-    setPending(true);
+  async function signIn(provider: "standard" | "telegram") {
+    if (pending) return;
+    setPending(provider);
     setError("");
-    try { await login(); }
-    catch { setError("Не удалось открыть вход. Проверьте соединение и повторите попытку."); setPending(false); }
+    try { await login(provider === "telegram" ? "telegram" : undefined); }
+    catch { setError("Не удалось открыть вход. Проверьте соединение и повторите попытку."); setPending(null); }
   }
   return <main className="welcome-page">
     <div className="access-scene" aria-hidden="true"><i /><i /><i /></div>
@@ -27,12 +28,15 @@ export default function AuthScreen({ message }: { message: string }) {
           <div><ArrowUpRight aria-hidden="true" /><span>История</span><span>Каждая операция</span></div>
         </div>
       </section>
-      <section className="welcome-auth" aria-labelledby="sign-in-title" aria-busy={pending}>
+      <section className="welcome-auth" aria-labelledby="sign-in-title" aria-busy={!!pending}>
         <h2 id="sign-in-title">Всё начинается с входа</h2>
         <p className="welcome-auth-description">Одна учётная запись для сервисов Sniper541. Войдите на защищённой странице — и вернитесь к своим финансам.</p>
         {(error || message) && <p className="welcome-error" role="alert">{error || message}</p>}
-        <button type="button" className="welcome-sign-in" disabled={pending} onClick={signIn}>{pending ? "Открываем вход…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
-        <button type="button" className="welcome-telegram" disabled>Войти через Telegram <span>Скоро</span></button>
+        <button type="button" className="welcome-sign-in" disabled={!!pending} onClick={() => signIn("standard")}>{pending === "standard" ? "Открываем вход…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
+        <button type="button" className="welcome-telegram" disabled={!!pending} onClick={() => signIn("telegram")}>
+          <Send aria-hidden="true" size={18} />
+          {pending === "telegram" ? "Открываем Telegram…" : "Войти через Telegram"}
+        </button>
       </section>
     </div>
     <footer className="welcome-bottom"><span>FinOps · Личный кабинет</span><span>Ваши данные — только для вас</span></footer>

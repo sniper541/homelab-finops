@@ -48,9 +48,9 @@
 .welcome-sign-in,.welcome-telegram { display:flex; width:100%; min-height:52px; align-items:center; justify-content:center; gap:12px; border-radius:12px; padding:14px 18px; font:inherit; }
 .welcome-sign-in { border:0; background:#a5d9ff; color:#102637; font-weight:600; cursor:pointer; }
 .welcome-sign-in:hover:not(:disabled) { background:#b7e3ff; }
-.welcome-sign-in:focus-visible { outline:2px solid #edf4fb; outline-offset:4px; }
-.welcome-sign-in:disabled { cursor:wait; opacity:.75; }
+.welcome-sign-in:focus-visible,.welcome-telegram:focus-visible { outline:2px solid #edf4fb; outline-offset:4px; }
+.welcome-sign-in:disabled,.welcome-telegram:disabled { cursor:wait; opacity:.75; }
 .welcome-sign-in svg { width:20px; height:20px; }
-.welcome-telegram { margin-top:12px; border:1px solid #bddfff40; color:#adc4d5; background:transparent; cursor:not-allowed; }
-.welcome-telegram span { font-size:12px; }
+.welcome-telegram { margin-top:12px; border:1px solid #bddfff40; color:#c6e7ff; background:transparent; cursor:pointer; }
+.welcome-telegram:hover:not(:disabled) { background:#a5d9ff14; border-color:#a5d9ff; }
 @media(prefers-reduced-motion:reduce) { .welcome-auth,.welcome-auth::before,.welcome-auth::after { transition:none; } }

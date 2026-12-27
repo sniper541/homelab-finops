@@ -26,9 +26,10 @@ export function initializeAuth() {
   });
 }
 
-export function login() {
+export function login(provider?: "telegram") {
   window.sessionStorage.removeItem(signedOutKey);
-  return keycloak.login({ redirectUri: window.location.origin + "/" });
+  const redirectUri = window.location.origin + "/";
+  return keycloak.login(provider === "telegram" ? { redirectUri, idpHint: "telegram" } : { redirectUri });
 }
 
 export function register() {

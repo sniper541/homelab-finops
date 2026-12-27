@@ -8,6 +8,7 @@ describe("Central SSO entry", () => {
     const markup = renderToStaticMarkup(<AuthScreen message="" />);
     expect(markup).toContain(">Войти<");
     expect(markup).toContain("Войти через Telegram");
+    expect(markup).not.toMatch(/Скоро|disabled|oauth\.telegram|workers\.dev/);
     expect(markup).not.toMatch(/<input|<form|<iframe/);
   });
   it("preserves session failure feedback", () => {

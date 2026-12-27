@@ -45,7 +45,11 @@ Adapter documentation: https://www.keycloak.org/securing-apps/javascript-adapter
 `AuthScreen.tsx` and `welcome.css` provide the responsive public welcome screen.
 Login navigates to the native Keycloak form under the same public application
 origin. React has no username/password inputs. Master/admin stay on the separate
-administration host. Telegram is explicitly disabled until real linking is implemented.
+administration host. The Telegram button sets a fixed Keycloak idpHint of telegram. Both paths use
+the same PKCE flow and callback. No provider secret belongs in Vite. Existing
+SSO sessions may be reused. Test in a private window. Broker login does not
+enrol a financial profile or change a bot binding. The API requires an active
+profile mapped to the Keycloak subject. Never treat Telegram OIDC sub as Bot API id.
 
 Registration is off. First configure SMTP, email verification and anti-abuse controls.
 After enabling **finops → Realm settings → Login →
