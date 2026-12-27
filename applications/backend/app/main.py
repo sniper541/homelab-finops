@@ -97,60 +97,32 @@ def readiness():
 
 @app.post("/transactions")
 def create_transaction(payload: TransactionCreateRequest, current_user: dict = Depends(get_current_user)):
-    if payload.amount <= 0:
-        raise HTTPException(status_code=400, detail="Amount must be greater than zero")
+    return save_transaction(payload, current_user["id"])
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO transactions (
-                    user_id,
-                    category_id,
-                    amount,
-                    description
-                )
-                SELECT %s, id, %s, %s
-                FROM categories
-                WHERE id = %s
-                  AND user_id = %s
-                  AND is_active = true
-                RETURNING
-                    id,
-                    user_id,
-                    category_id,
-                    amount,
-                    description,
-                    occurred_at,
-                    created_at
-                """,
-                (
-                    current_user["id"],
-                    payload.amount,
-                    payload.description,
-                    payload.category_id,
-                    current_user["id"],
-                ),
-            )
 
-            row = cur.fetchone()
+def save_transaction(payload, uid, key=None):
+    event = {}
+    with get_connection() as db, scoped(db, uid) as cur:
+        def insert():
+            row = cur.execute("""
+                INSERT INTO transactions(user_id, category_id, amount, description)
+                SELECT %s, id, %s, %s FROM categories
+                WHERE id=%s AND user_id=%s AND is_active
+                RETURNING id,user_id,category_id,amount,description,occurred_at,created_at
+            """, (uid, payload.amount, payload.description, payload.category_id, uid)).fetchone()
+            if not row:
+                raise HTTPException(400, "Invalid category")
+            event.update(row, amount=float(row["amount"]))
+            return row["id"]
 
-    if row is None:
-        raise HTTPException(status_code=400, detail="Invalid category")
-
-    transaction = {
-        "id": row[0],
-        "user_id": row[1],
-        "category_id": row[2],
-        "amount": float(row[3]),
-        "description": row[4],
-        "occurred_at": row[5],
-        "created_at": row[6],
-    }
-
-    publish_transaction_created(transaction)
-
-    return transaction
+        if key is None:
+            insert()
+        else:
+            receipt = once(cur, uid, "telegram.entry", key, payload, insert)
+            if not event:
+                return {**receipt, "amount": float(payload.amount), "replayed": True}
+    publish_transaction_created(event)
+    return event
 
 
 class Entry(RequestModel):
@@ -579,8 +551,8 @@ def bot_transactions(limit: int = 100, user: dict = Depends(get_bot_user)):
 
 
 @bot.post("/transactions")
-def bot_(payload: TransactionCreateRequest, user: dict = Depends(get_bot_user)):
-    return create_transaction(payload, current_user=user)
+def bot_transaction(payload: TransactionCreateRequest, key: Key, user: dict = Depends(get_bot_user)):
+    return save_transaction(payload, user["id"], key)
 
 
 @bot.get("/reports/summary")

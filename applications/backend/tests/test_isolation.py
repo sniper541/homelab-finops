@@ -74,7 +74,16 @@ async def test_bot_boundary_and_identity(client,users,issue_token):
     assert (await client.get('/bot/categories',headers=wrong)).status_code==403
     missing_role={**headers,'Authorization':'Bearer '+issue_token(azp='finops-bot')}
     assert (await client.get('/bot/categories',headers=missing_role)).status_code==403
-    assert (await client.post('/bot/transactions',headers=headers,json={'category_id':ca['id'],'amount':3})).status_code==200
+    from uuid import uuid4
+    data = {"category_id": ca["id"], "amount": 3}
+    assert (await client.post("/bot/transactions", headers=headers, json=data)).status_code == 422
+    keyed = {**headers, "Idempotency-Key": str(uuid4())}
+    first = await client.post("/bot/transactions", headers=keyed, json=data)
+    retry = await client.post("/bot/transactions", headers=keyed, json=data)
+    assert first.status_code == retry.status_code == 200
+    assert retry.json()["replayed"] and first.json()["id"] == retry.json()["id"]
+    conflict = await client.post("/bot/transactions", headers=keyed, json={**data, "amount": 4})
+    assert conflict.status_code == 409
     assert (await client.get('/bot/reports/summary',headers=headers)).json()['expense']==3
     headers['X-Telegram-User-ID']='30303'
     registration=await client.post('/bot/users/register',headers=headers,json={'first_name':'Test only'})
