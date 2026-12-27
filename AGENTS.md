@@ -14,10 +14,10 @@
 
 - `applications/web` — React, TypeScript, Vite, Nginx. Вход через Keycloak, запросы к API с Bearer. `applications/nginx` — отдельный сервис.
 - `applications/backend` — FastAPI/Uvicorn, пользователи, категории, операции и отчёты. JWT RS256, issuer, audience, sub. PostgreSQL 16, Alembic, Kafka producer. Бот имеет отдельную границу авторизации.
-- `applications/bot` — Telegram, service account Keycloak и SSH proxy. `applications/kafka-consumer` — группа finops-analytics, topic transactions, дедупликация по event_id в PostgreSQL перед commit offset.
+- `applications/bot` — Telegram, service account Keycloak и Cloudflare Worker. `applications/kafka-consumer` — группа finops-analytics, topic transactions, дедупликация по event_id в PostgreSQL перед commit offset.
 - `applications/keycloak` — тема, скрипты realm, smoke tests. Проверь SECURITY-STATUS.md и фактический образ перед сборкой. См. также SSO-AUDIT.md, docs/ и DESIGN.md.
 - `infrastructure/` — argocd, cert-manager, postgres, keycloak, kafka (Strimzi), kafka-ui (Kafbat), kafka-consumer, vault и observability. Traefik принимает Ingress. Vault Raft и PostgreSQL зависят от локального диска.
-- `infrastructure/observability` — Helm values, Kustomize, мониторы, алерты, шесть дашбордов. Обязательно прочитай README.md и VALIDATION.md. Меняй генератор build_dashboards.py и проверяй diff JSON. Не запускай configure_*.py, snapshot.py и rotate_audit.py как безобидные проверки.
+- `infrastructure/observability` — Helm values, Kustomize, мониторы, алерты, шесть дашбордов. Обязательно прочитай README.md и VALIDATION.md. Меняй генератор build_dashboards.py и проверяй diff JSON. Не запускай configure_*.py, snapshot.py и rotate_audit.py как безобидные проверки. Для проверки метаданных активного аудита разрешён только rotate_audit.py --check.
 
 ## Изменения и поставка
 

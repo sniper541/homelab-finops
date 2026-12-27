@@ -1,53 +1,68 @@
-"""Rotate persistent Vault audit at 64 MiB; keep fourteen compressed segments.
-
-Run hourly as the Kubernetes operator. Renames, requests Vault reopen via SIGHUP,
-then compresses the closed file. Never truncates the active audit file. No Vault
-token is required. Disk usage still needs monitoring: one hour of unusually high
-traffic may exceed the threshold before the next invocation.
-"""
-from datetime import datetime, timezone
+"""Check the active Shamir file audit without reading event contents."""
 import argparse
-import re
 import subprocess
-import time
 
-K = ["kubectl", "--kubeconfig=/home/sniper541/.kube/config", "-n", "vault", "exec", "vault-0", "--"]
+TARGET = ["kubectl", "--kubeconfig=/home/sniper541/.kube/config", "-n", "vault",
+          "exec", "-i", "vault-shamir-0", "-c", "vault", "--"]
+AUTO = False
+LIMIT = 64 * 1024 * 1024
 
-
-def command(*args):
-    return subprocess.check_output(K + list(args), text=True).strip()
+# One exec pins all checks and the signal to the same container. Never follow
+# a replacement pod, a symlink, an arbitrary pathname or a plugin process.
+SCRIPT = r"""
+set -eu
+umask 077
+cd /vault/data
+log=audit.json
+test -f "$log" && test ! -L "$log" || exit 10
+test "$(stat -c %a "$log")" = 600 || exit 11
+pid=$(ps -o pid,comm,args | awk '$2=="vault" && $3=="vault" && $4=="server" {print $1}')
+case "$pid" in ''|*[!0-9]*) exit 12;; esac
+holds() {
+    for fd in /proc/"$pid"/fd/*; do
+        if [ "$fd" -ef "$1" ]; then return 0; fi
+    done
+    return 1
+}
+holds "$log" || exit 13
+size=$(stat -c %s "$log")
+printf 'Active Vault audit verified, bytes=%s\n' "$size"
+if [ "$size" -lt "$1" ]; then exit 0; fi
+if [ "$2" != rotate ]; then echo 'Rotation threshold reached' >&2; exit 14; fi
+archive="audit-$(date -u +%Y%m%dT%H%M%SZ).json"
+for f in "$archive" "$archive.gz"; do
+    test ! -e "$f" && test ! -L "$f" || exit 15
+done
+# Reserve room for a second copy and avoid competing with Raft at low space.
+free_kib=$(df -Pk . | awk 'END{print $4}')
+test "$free_kib" -gt "$((size / 1024 + 1048576))" || exit 16
+mv -n "$log" "$archive"
+test -f "$archive" && test ! -e "$log" && holds "$archive" || exit 17
+kill -HUP "$pid"
+for i in $(seq 1 20); do
+    if [ -f "$log" ] && [ ! -L "$log" ] && holds "$log" && ! holds "$archive"; then
+        test "$(stat -c %a "$log")" = 600 || exit 18
+        gzip "$archive"
+        echo 'Vault reopened audit, closed segment compressed'
+        exit 0
+    fi
+    sleep 1
+done
+echo 'Vault audit reopen unconfirmed, segment retained' >&2
+exit 19
+"""
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--force", action="store_true", help="Verify rotation below the size threshold")
+    parser.add_argument("--check", action="store_true", help="Only inspect the active file")
     args = parser.parse_args()
-    size = int(command("stat", "-c", "%s", "/vault/audit/audit.json"))
-    if size < 64 * 1024 * 1024 and not args.force:
-        print("Audit file below rotation threshold")
-        return
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    archive = "/vault/audit/audit-" + stamp + ".json"
-    # Helm runs a wrapper shell as PID 1. Signal only the actual Vault server.
-    processes = command("ps", "-o", "pid,comm,args")
-    pids = re.findall(r"^\s*(\d+)\s+vault\s+vault server(?:\s|$)", processes, re.MULTILINE)
-    if len(pids) != 1:
-        raise RuntimeError("Cannot identify one Vault server; no log moved")
-    command("mv", "-n", "/vault/audit/audit.json", archive)
-    command("kill", "-HUP", pids[0])
-    for _ in range(20):
-        exists = subprocess.run(K + ["test", "-f", "/vault/audit/audit.json"], capture_output=True)
-        if exists.returncode == 0:
-            break
-        time.sleep(1)
-    else:
-        raise RuntimeError("Audit reopen failed; original log retained in rotated segment")
-    command("gzip", archive)
-    files = command("find", "/vault/audit", "-maxdepth", "1", "-type", "f", "-name", "audit-*.json.gz").splitlines()
-    files = sorted(path for path in files if re.fullmatch(r"/vault/audit/audit-\d{8}T\d{6}Z\.json\.gz", path))
-    for path in files[:-14]:
-        command("rm", "--", path)
-    print("Audit rotated; fourteen compressed segments retained")
+    mode = "rotate" if AUTO and not args.check else "check"
+    cmd = ["sh", "-s", "--", str(LIMIT), mode]
+    if mode == "rotate":
+        cmd = ["flock", "-n", "/tmp/finops-audit.lock", *cmd]
+    result = subprocess.run(TARGET + cmd, input=SCRIPT, text=True, timeout=120)
+    raise SystemExit(result.returncode)
 
 
 if __name__ == "__main__":

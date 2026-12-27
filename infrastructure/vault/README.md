@@ -1,3 +1,7 @@
+# Current Vault operations · 2026-12-27
+
+See Audit and transport below. Deployment notes from Stage 16 are historical. The active server is vault-shamir-0 with Vault 2.0.4. Do not reconcile it from the old values.
+
 # Stage 16 — Vault operations
 
 ## Deployment status
@@ -95,12 +99,15 @@ Never replay historical migrations against production to test this integration.
 
 ## Audit and transport
 
-Protected `vault-audit` PVC is mounted at `/vault/audit`; file audit is enabled
-at `/vault/audit/audit.json` with `log_raw=false` and HMAC protection. The rotation
-script and user systemd units are prepared: hourly size check, 64 MiB threshold,
-fourteen compressed segments. Their execution/installation awaits explicit
-approval after automatic review blocked SIGHUP/retention/linger changes. Until
-then monitor disk utilization manually; never disable audit as a space workaround.
+On 2026-12-27 the operator unit invokes rotate_audit.py directly from the
+checkout for vault-shamir-0, /vault/data/audit.json. The file shares storage
+with Raft. Never run old transit bootstrap or apply old Helm values to Shamir.
+The old audit PVC is retained. A size check requires the active server FD and
+0600, reads no events and returns 14 at 64 MiB if automatic rotation is off.
+Run python3 -B rotate_audit.py --check for diagnosis. Automatic rotation is
+disabled pending approval. No archive pruning. Monitor free space separately.
+Run python3 -B -m unittest test_rotate_audit from this directory. The test
+substitutes a temporary file and a simulated reopen. No signals reach Vault.
 
 External traffic uses HTTPS through Traefik and cert-manager. The internal Vault
 listener and current PostgreSQL connection use HTTP/plain PostgreSQL inside the
