@@ -14,6 +14,7 @@ from app.ledger import Key, ledger_router, once, scoped
 from app.categories import get_categories, router as categories_router
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
+from app.csv_import import router as csv_router
 from app.planning import router as planning_router
 from app.preferences import router as preferences_router
 from app.link import router as link_router
@@ -30,6 +31,7 @@ app.add_middleware(HTTPMetrics)
 app.include_router(link_router)
 app.include_router(preferences_router)
 app.include_router(planning_router)
+app.include_router(csv_router)
 app.include_router(categories_router)
 bot = APIRouter(prefix="/bot", tags=["Telegram service"])
 

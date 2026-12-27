@@ -1,0 +1,6 @@
+.csv-import code { color:#b0dfff; overflow-wrap:anywhere; }
+.csv-rows { max-height:330px; overflow:auto; }
+.csv-rows>div { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; border-bottom:1px solid var(--line); padding:12px 0; }
+.csv-rows span { flex:1 1 200px; overflow-wrap:anywhere; }
+.csv-rows small { color:var(--muted); }
+.csv-import button { align-self:end; }

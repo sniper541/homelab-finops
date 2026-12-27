@@ -63,3 +63,6 @@ Theme build, initial ArgoCD adoption, realm settings and rollback:
 
 ### Connect an existing profile
 A 403 with the specific unlinked-profile response offers the bot proof screen, never a new ledger. For a Web-only ledger, use the profile check and open the connect link before sending /start. The only Telegram deep-link parameter is the fixed word connect. See the [bot guide](../bot/README.md). Never log or persist either code.
+
+## Импорт операций
+UTF-8, до 128 КиБ и 100 строк данных. Заголовок date;type;category;amount;description. Разделитель точка с запятой. Дата ГГГГ-ММ-ДД, вид income или expense, существующая активная категория с точным названием, положительная сумма до копеек и необязательный комментарий. Дата фиксируется в полдень по профилю. Перед записью проверить весь список. Предпросмотр действует 10 минут. Отмена не создаёт проводок. В БД остаётся техническая квитанция, файл не сохраняется.
