@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'app'))
-os.environ.setdefault('TELEGRAM_BOT_TOKEN','test-only-not-a-real-token')
 import main
 import service_auth
 

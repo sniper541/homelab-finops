@@ -16,14 +16,12 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
-from telegram.request import HTTPXRequest
+import asyncio
+import logging
+from uuid import NAMESPACE_URL, uuid5
+from gateway import BOT_ID, ORIGIN, serve
 
-BOT_TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 API_URL = os.getenv("FINOPS_API_URL", "https://api.sniper541.com")
-TELEGRAM_PROXY_URL = os.getenv(
-    "TELEGRAM_PROXY_URL",
-    "socks5://127.0.0.1:1080",
-)
 
 AMOUNT, CATEGORY, DESCRIPTION = range(3)
 
@@ -71,13 +69,16 @@ def main_menu():
     )
 
 
-async def api_request(method: str, path: str, *, telegram_id: int, **kwargs):
+async def api_request(method: str, path: str, *, telegram_id: int, update_id=None, **kwargs):
     token = await access_token()
-    async with httpx.AsyncClient(timeout=10) as client:
+    headers = {"Authorization": f"Bearer {token}", "X-Telegram-User-ID": str(telegram_id)}
+    if update_id is not None:
+        headers["Idempotency-Key"] = str(uuid5(NAMESPACE_URL, f"telegram:{BOT_ID}:{update_id}"))
+    async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         response = await client.request(
             method,
             f"{API_URL}/bot{path}",
-            headers={"Authorization": f"Bearer {token}", "X-Telegram-User-ID": str(telegram_id)},
+            headers=headers,
             **kwargs,
         )
         response.raise_for_status()
@@ -238,6 +239,7 @@ async def receive_description(
             "POST",
             "/transactions",
             telegram_id=telegram_id,
+            update_id=update.update_id,
             json={
                 "category_id": context.user_data["category_id"],
                 "amount": context.user_data["amount"],
@@ -245,22 +247,17 @@ async def receive_description(
             },
         )
 
-        transaction_type = context.user_data["transaction_type"]
-
-        icon = "💰" if transaction_type == "income" else "💸"
-        operation = "Доход" if transaction_type == "income" else "Расход"
-
-        await update.message.reply_text(
-            f"{icon} {operation} добавлен\n"
-            f"Сумма: {transaction['amount']}",
-            reply_markup=main_menu(),
-        )
-
     except Exception:
-        await update.message.reply_text(
-            "Не удалось сохранить операцию.",
-            reply_markup=main_menu(),
-        )
+        reply = "Не удалось подтвердить результат. Проверьте /history перед повтором."
+    else:
+        income = context.user_data["transaction_type"] == "income"
+        title = "💰 Доход добавлен" if income else "💸 Расход добавлен"
+        reply = f"{title}\nСумма: {transaction['amount']}"
+    try:
+        await update.message.reply_text(reply, reply_markup=main_menu())
+    except Exception as exc:
+        # A lost Telegram acknowledgement must not re-open the posting step.
+        print("Confirmation unavailable", type(exc).__name__, flush=True)
 
     return ConversationHandler.END
 
@@ -458,22 +455,22 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return ConversationHandler.END
 
 
-def main():
-    telegram_request = HTTPXRequest(
-        proxy=TELEGRAM_PROXY_URL,
-    )
+async def safe_error(update, context):
+    print("Handler failure", type(context.error).__name__, flush=True)
 
-    telegram_updates_request = HTTPXRequest(
-        proxy=TELEGRAM_PROXY_URL,
-    )
 
+def build(worker):
     application = (
         Application.builder()
-        .token(BOT_TOKEN)
-        .request(telegram_request)
-        .get_updates_request(telegram_updates_request)
+        .updater(None)
+        .token(str(BOT_ID) + ":worker")
+        .base_url(lambda _: ORIGIN)
+        .base_file_url(lambda _: ORIGIN + "/unsupported/files")
+        .request(worker)
+        .get_updates_request(worker)
         .build()
     )
+    application.add_error_handler(safe_error)
 
     application.add_handler(TypeHandler(Update, private_chat_only), group=-1)
 
@@ -535,8 +532,13 @@ def main():
         CallbackQueryHandler(settings, pattern="^settings$")
     )
 
-    application.run_polling()
+    return application
 
 
 if __name__ == "__main__":
-    main()
+    logging.disable(logging.CRITICAL)
+    try:
+        asyncio.run(serve(build))
+    except Exception as exc:
+        print("Startup failed", type(exc).__name__, flush=True)
+        raise SystemExit(1) from None

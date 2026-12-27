@@ -1,0 +1,125 @@
+import asyncio
+import pathlib
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import httpx
+from telegram.error import Conflict, Forbidden, InvalidToken, NetworkError, RetryAfter, TimedOut
+from telegram import Update
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
+import gateway as gw
+import main
+
+
+class Tests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.calls = []
+        self.secret = "a" * 64
+        self.bot = dict(id=gw.BOT_ID, is_bot=True, first_name="Test", username="sniper541_finops_bot")
+        self.msg = {"message_id":1, "date":100, "chat":{"id":123,"type":"private"},
+                    "from":{"id":123,"is_bot":False,"first_name":"Demo"}}
+        self.responses = {"getMe":self.bot,"getWebhookInfo":{"url":"","has_custom_certificate":False,
+                          "pending_update_count":0},"getUpdates":[],"sendMessage":self.msg,
+                          "answerCallbackQuery":True, "sendDocument":self.msg}
+        self.worker = gw.Worker(gw.ORIGIN,self.secret,httpx.MockTransport(self.respond))
+        self.app = main.build(self.worker)
+        await self.app.initialize()
+
+    def respond(self, req):
+        self.assertEqual(req.headers["Authorization"], "Bearer "+self.secret)
+        self.assertEqual(str(req.url).split("?")[0], gw.ORIGIN+req.url.path)
+        self.assertRegex(req.url.path, r"^/[a-zA-Z]+$")
+        self.assertNotIn(self.secret,str(req.url))
+        self.calls.append(req)
+        reply = self.responses[req.url.path[1:]]
+        if isinstance(reply,Exception):
+            raise reply
+        if isinstance(reply,httpx.Response):
+            return reply
+        return httpx.Response(200,json={"ok":True,"result":reply})
+
+    async def asyncTearDown(self):
+        await self.app.shutdown()
+        await self.worker.shutdown()
+
+    async def test_sdk(self):
+        b=self.app.bot
+        await b.get_updates(timeout=45)
+        self.assertEqual(self.calls[-1].extensions["timeout"]["read"],65)
+        self.assertIn("application/json",self.calls[-1].headers["Content-Type"])
+        await b.send_message(123,"test")
+        self.assertIn("urlencoded",self.calls[-1].headers["Content-Type"])
+        await b.send_document(123,b"test",filename="test.txt")
+        self.assertIn("multipart",self.calls[-1].headers["Content-Type"])
+        await self.worker.do_request(gw.ORIGIN+"/getMe","GET")
+        self.assertEqual(self.calls[-1].method,"GET")
+
+    async def test_private_start_and_callback(self):
+        m={**self.msg,"text":"/start","entities":[{"type":"bot_command","offset":0,"length":6}]}
+        with patch.object(main,"api_request",AsyncMock(return_value={"id":1})):
+            await self.app.process_update(Update.de_json({"update_id":100,"message":m},self.app.bot))
+        self.assertIn(b"inline_keyboard",self.calls[-1].content)
+        cb={"id":"abc","data":"settings","from":self.msg["from"],"message":self.msg,"chat_instance":"test"}
+        await self.app.process_update(Update.de_json({"update_id":101,"callback_query":cb},self.app.bot))
+        self.assertEqual([x.url.path for x in self.calls[-2:]],["/answerCallbackQuery","/sendMessage"])
+
+    async def test_destination(self):
+        for suffix in [".invalid/getMe","/botsecret/getMe","/file/bot/123","/getMe?token=x","/../getMe"]:
+            with self.assertRaises(NetworkError):
+                await self.worker.do_request(gw.ORIGIN+suffix,"POST")
+        with self.assertRaises(ValueError):
+            gw.Worker(gw.ORIGIN+".invalid", self.secret)
+        self.responses["getUpdates"]=httpx.Response(307,headers={"Location":"https://example.invalid/"})
+        with self.assertRaises(NetworkError):
+            await self.app.bot.get_updates()
+        self.assertEqual(len(self.calls),2)
+
+    async def test_errors(self):
+        for code,error in [(401,InvalidToken),(403,Forbidden),(409,Conflict),(429,RetryAfter),
+                           (500,NetworkError),(502,NetworkError),(503,NetworkError),(504,NetworkError)]:
+            self.responses["getUpdates"]=httpx.Response(code,text="sensitive")
+            with self.assertRaises(error) as ctx:
+                await self.app.bot.get_updates()
+            self.assertNotIn("sensitive",str(ctx.exception))
+            self.assertGreaterEqual(gw.delay_for(ctx.exception,1),300 if code<500 else 1)
+        self.responses["getUpdates"]=httpx.Response(429,json={"parameters":{"retry_after":33}})
+        with self.assertRaises(RetryAfter) as ctx:
+            await self.app.bot.get_updates()
+        self.assertGreaterEqual(gw.delay_for(ctx.exception,1),33)
+
+    async def test_reconnect_and_offset(self):
+        stop=asyncio.Event()
+        up=SimpleNamespace(update_id=22,callback_query=None)
+        async def end(**kwargs):
+            stop.set()
+            return []
+        calls=[]
+        async def get(**kwargs):
+            calls.append(kwargs)
+            if len(calls)==1:
+                raise TimedOut()
+            if len(calls)==2:
+                return [up,up]
+            return await end(**kwargs)
+        app=SimpleNamespace(initialize=AsyncMock(),process_update=AsyncMock(),
+            bot=SimpleNamespace(id=gw.BOT_ID,username=self.bot["username"],get_updates=get,
+                get_webhook_info=AsyncMock(return_value=SimpleNamespace(url=""))))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gw,"HEARTBEAT",pathlib.Path(tmp)/"ok"), patch.object(gw,"delay_for",return_value=0):
+            await asyncio.wait_for(gw.poll(app,stop),2)
+        app.process_update.assert_awaited_once_with(up)
+        self.assertEqual(calls[-1]["offset"],23)
+
+    async def test_stable_transaction_key(self):
+        client=AsyncMock()
+        client.__aenter__.return_value=client
+        client.request.return_value=httpx.Response(200,json={},request=httpx.Request("POST","https://example.invalid"))
+        with patch.object(main,"access_token",AsyncMock(return_value="test")),patch.object(main.httpx,"AsyncClient",return_value=client):
+            for i in [3,3,4]:
+                await main.api_request("POST","/transactions",telegram_id=123,update_id=i)
+        keys=[c.kwargs["headers"]["Idempotency-Key"] for c in client.request.await_args_list]
+        self.assertEqual(keys[0],keys[1])
+        self.assertNotEqual(keys[1],keys[2])

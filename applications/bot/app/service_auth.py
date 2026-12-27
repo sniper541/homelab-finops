@@ -15,7 +15,7 @@ async def access_token():
     async with _lock:
         if _token and time.monotonic() < _expires:
             return _token
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
             response = await client.post(
                 os.environ["KEYCLOAK_TOKEN_URL"],
                 data={"grant_type": "client_credentials", "client_id": "finops-bot",
