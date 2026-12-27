@@ -103,9 +103,11 @@ On 2026-12-27 the operator unit invokes rotate_audit.py directly from the
 checkout for vault-shamir-0, /vault/data/audit.json. The file shares storage
 with Raft. Never run old transit bootstrap or apply old Helm values to Shamir.
 The old audit PVC is retained. A size check requires the active server FD and
-0600, reads no events and returns 14 at 64 MiB if automatic rotation is off.
+0600, reads no events and returns 14 at 64 MiB in check-only mode.
 Run python3 -B rotate_audit.py --check for diagnosis. Automatic rotation is
-disabled pending approval. No archive pruning. Monitor free space separately.
+enabled at 64 MiB with operator approval. The hourly timer coordinates via
+flock, sends HUP to the verified Vault server and compresses the previous
+segment only after the new FD is confirmed. No archive pruning. Monitor free space separately.
 Run python3 -B -m unittest test_rotate_audit from this directory. The test
 substitutes a temporary file and a simulated reopen. No signals reach Vault.
 

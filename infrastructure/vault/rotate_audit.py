@@ -4,7 +4,7 @@ import subprocess
 
 TARGET = ["kubectl", "--kubeconfig=/home/sniper541/.kube/config", "-n", "vault",
           "exec", "-i", "vault-shamir-0", "-c", "vault", "--"]
-AUTO = False
+AUTO = True
 LIMIT = 64 * 1024 * 1024
 
 # One exec pins all checks and the signal to the same container. Never follow
