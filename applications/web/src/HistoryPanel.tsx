@@ -7,7 +7,7 @@ import type { Category, Transaction } from "./domain";
 import { moneyText, ledgerRequest } from "./Wallets";
 import "./history.css";
 
-type Filter = { deleted: boolean; offset: number; kind: string; search: string };
+type Filter = { deleted: boolean; offset: number; kind: string; search: string; tag?:string; order?:string };
 const initial = { deleted: false, offset: 0, kind: "", search: "" };
 const pageSize = 8;
 const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -145,10 +145,16 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
       event.preventDefault();
       if (saving) return;
       const data = new FormData(event.currentTarget);
-      select({ deleted, offset:0, search:String(data.get("search")).trim(), kind:String(data.get("kind")) });
+      select({ deleted, offset:0, search:String(data.get("search")).trim(), kind:String(data.get("kind")), tag:String(data.get("tag")).trim()||undefined, order:String(data.get("order")) });
     }}>
-      <input type="search" name="search" aria-label="Категория или комментарий" autoComplete="off"
-        placeholder="Категория или комментарий" maxLength={100} defaultValue={filter.search}/>
+      <input type="search" name="search" aria-label="Категория, тег или комментарий" autoComplete="off"
+        placeholder="Категория, тег или комментарий" maxLength={100} defaultValue={filter.search}/>
+      <input type="search" name="tag" aria-label="Точный тег" placeholder="Точный тег" maxLength={64}
+        autoComplete="off" defaultValue={filter.tag??""}/>
+      <select name="order" aria-label="Порядок операций" defaultValue={filter.order??"recent"}>
+        <option value="recent">Сначала новые</option><option value="oldest">Сначала старые</option>
+        <option value="largest">По убыванию суммы</option><option value="smallest">По возрастанию суммы</option>
+      </select>
       <select aria-label="Тип операции" name="kind" defaultValue={filter.kind}>
         <option value="">Все типы</option><option value="income">Доходы</option><option value="expense">Расходы</option>
       </select>
@@ -159,7 +165,7 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
       onClick={() => select(filter && {...filter})}>Обновить</button></p>}
     {pending && <p role="status">Загружаем историю…</p>}
     {!pending && !error && !visible.length && <p className="empty-state">
-      {filter?.search || filter?.kind || filter?.offset ? "Ничего не найдено." : deleted ? "Корзина пуста." : "Пока нет операций."}
+      {filter?.search || filter?.tag || filter?.kind || filter?.offset ? "Ничего не найдено." : deleted ? "Корзина пуста." : "Пока нет операций."}
     </p>}
     {visible.slice(0,pageSize).map(item => {
       const income = item.category.type === "income";
@@ -168,7 +174,9 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
         <div><strong>{item.description || item.category.name}</strong>
           <small>{item.category.name} · {formatDate(item.occurred_at)}</small>
           <small>№ {item.id}{item.source==="web"?" · Web":""}
-            {item.wallet_id ? " · Счёт № "+item.wallet_id : " · Без счёта"}</small></div>
+            {item.wallet_id ? " · Счёт № "+item.wallet_id : " · Без счёта"}</small>
+          {!!item.tags?.length && <div className="entry-tags">{item.tags.map(tag=><span key={tag}>#{tag}</span>)}</div>}
+        </div>
         <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
         {filter && !deleted && !confirm && (!item.currency || item.currency==="RUB") &&
           <div className="history-tools">

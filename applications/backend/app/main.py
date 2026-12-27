@@ -11,6 +11,7 @@ from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
+from app.tags import clean_tags, replace_tags
 from app.period import period_router
 from app.preferences import router as preferences_router
 from app.link import router as link_router
@@ -138,6 +139,7 @@ def save_transaction(payload, uid, key=None):
 
 
 class Entry(RequestModel):
+    tags: list[str] | None = Field(default=None, max_length=12)
     wallet_id: int = Field(gt=0, le=2**63-1)
     type: Literal["income", "expense"]
     category_id: int | None = Field(default=None, gt=0, le=2**63-1)
@@ -165,6 +167,7 @@ def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user))
 
 def write_entry(payload, key, user, entry_id=None):
     uid = user["id"]
+    tags = clean_tags(payload.tags)
     name = (payload.new_category or "").strip()
     if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
         raise HTTPException(422, "Choose one category")
@@ -213,6 +216,7 @@ def write_entry(payload, key, user, entry_id=None):
                       payload.wallet_id,entry_id,uid))
                 cur.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
                                VALUES (%s,'entry.edit',%s,'allowed')""", (uid,key))
+                replace_tags(cur, uid, entry_id, tags)
                 return entry_id
             row = cur.execute("""
                 INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
@@ -221,6 +225,7 @@ def write_entry(payload, key, user, entry_id=None):
                 RETURNING id,user_id,category_id,amount,description,occurred_at,created_at
             """, (uid, category["id"], payload.amount, payload.description,
                   payload.occurred_at, payload.wallet_id)).fetchone()
+            replace_tags(cur, uid, row["id"], tags)
             event.update(row, amount=float(row["amount"]))
             return row["id"]
 
@@ -231,6 +236,8 @@ def write_entry(payload, key, user, entry_id=None):
 
 
 class HistoryFilter(RequestModel):
+    tag: str | None = Field(default=None, max_length=64)
+    order: Literal["recent", "oldest", "largest", "smallest"] = "recent"
     limit: int = 100
     deleted: bool = False
     offset: int = 0
@@ -256,33 +263,50 @@ def history(
     deleted: bool = False,
     offset: int = 0,
     search: str = "",
+    tag: str | None = None,
+    order: str = "recent",
     kind: Literal["income", "expense"] | None = None,
 ):
     if not 1 <= limit <= 500 or not 0 <= offset <= 1000000 or len(search) > 100 or "\x00" in search:
         raise HTTPException(400, "Invalid page or search")
     term = search.strip()
+    tag = clean_tags([tag])[0] if tag else None
     with get_connection() as conn:
         conn.execute("SET LOCAL statement_timeout = '5s'")
+        conn.execute("SELECT set_config('finops.user_id',%s,true)",(str(current_user["id"]),))
         rows = conn.execute("""
             SELECT t.id, t.amount, t.description, t.occurred_at,
                    c.id, c.name, c.icon, c.type, t.version, t.deleted_at,
-                   t.wallet_id, t.currency, t.source
+                   t.wallet_id, t.currency, t.source,
+                   ARRAY(SELECT g.name FROM transaction_tags tt JOIN tags g ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
+                         WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id ORDER BY g.name)
             FROM transactions t
             JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
             WHERE t.user_id = %s AND (t.deleted_at IS NOT NULL) = %s
               AND (%s::text IS NULL OR c.type = %s)
               AND (%s = '' OR strpos(lower(coalesce(t.description,'')), lower(%s)) > 0
-                           OR strpos(lower(c.name), lower(%s)) > 0)
-            ORDER BY t.deleted_at DESC, t.occurred_at DESC, t.id DESC
+                           OR strpos(lower(c.name), lower(%s)) > 0
+                           OR EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags g
+                                      ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
+                                      WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id
+                                      AND strpos(lower(g.name),lower(%s))>0))
+              AND (%s::text IS NULL OR EXISTS (SELECT 1 FROM transaction_tags tt JOIN tags g
+                  ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
+                  WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id AND lower(g.name)=lower(%s)))
+            ORDER BY CASE WHEN %s='largest' THEN t.amount END DESC,
+                     CASE WHEN %s='smallest' THEN t.amount END ASC,
+                     CASE WHEN %s='oldest' THEN t.occurred_at END ASC,
+                     CASE WHEN %s='recent' THEN t.deleted_at END DESC,
+                     t.occurred_at DESC, t.id DESC
             LIMIT %s OFFSET %s
-        """, (current_user["id"], deleted, kind, kind, term, term, term, limit, offset)).fetchall()
+        """, (current_user["id"], deleted, kind, kind, term, term, term, term, tag, tag, order, order, order, order, limit, offset)).fetchall()
 
     return [
         {
             "id": row[0], "amount": float(row[1]), "amount_text": str(row[1]),
             "description": row[2], "occurred_at": row[3],
             "category": {"id": row[4], "name": row[5], "icon": row[6], "type": row[7]},
-            "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11], "source": row[12],
+            "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11], "source": row[12], "tags": row[13],
         }
         for row in rows
     ]

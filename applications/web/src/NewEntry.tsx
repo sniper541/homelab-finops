@@ -25,10 +25,15 @@ export function entryPayload(data:FormData,draft?:Draft) {
   if(!/^\d{1,12}(\.\d{1,2})?$/.test(amount) || !/[1-9]/.test(amount)
     || (!category && !field("name")) || !field("wallet") || localTime(date)!==field("when"))
     throw new Error("Проверьте сумму, категорию, счёт и местное время.");
+  const names=field("tags").split(",").map(value=>value.trim().normalize("NFC")).filter(Boolean);
+  if(names.length>12 || names.some(name=>Array.from(name).length>64) ||
+      new Set(names.map(name=>name.toLowerCase())).size!==names.length)
+    throw new Error("Укажите до 12 разных тегов длиной до 64 символов.");
   const original=draft?.mode==="edit"?draft.item:undefined;
   if(original && (!Number.isSafeInteger(original.version) || !original.version || original.deleted_at))
     throw new Error("Обновите историю перед изменением.");
   return {
+    ...(data.has("tags")?{tags:names}:{}),
     ...(original?{version:original.version}:{}),
     type:field("type"), wallet_id:Number(field("wallet")), amount,
     ...(category?{category_id:Number(category)}:{new_category:field("name")}),
@@ -118,6 +123,8 @@ export default function NewEntry({accounts,categories,loading,send,onSaved,draft
         <label>Дата и время на устройстве<input required name="when" type="datetime-local"
           value={when} onChange={e=>setWhen(e.target.value)}/></label>
         <label>Комментарий<input name="description" defaultValue={item?.description??""} placeholder="Необязательно" maxLength={500}/></label>
+        <label>Теги через запятую<input name="tags" autoComplete="off" defaultValue={item?.tags?.join(", ")??""}
+          placeholder="Например, отпуск, семья"/></label>
         {error && <p role="alert">{error}</p>}
         <button className="primary-button" disabled={saving||loading||!usable.length}>
           {saving?"Сохраняем…":editing?"Сохранить изменения":draft?"Создать копию":type==="income"?"Записать доход":"Записать расход"}

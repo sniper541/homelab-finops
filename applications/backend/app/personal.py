@@ -22,8 +22,11 @@ _QUERIES = {
                          icon, color, archived_at, created_at
                   FROM wallets WHERE user_id = %s ORDER BY id""",
     "transactions": """SELECT id, category_id, wallet_id, amount::text AS amount, currency,
-                              description, occurred_at, source, created_at, updated_at, deleted_at
-                       FROM transactions WHERE user_id = %s ORDER BY id""",
+                              description, occurred_at, source, created_at, updated_at, deleted_at,
+                       ARRAY(SELECT g.name FROM transaction_tags tt JOIN tags g
+                             ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
+                             WHERE tt.user_id=t.user_id AND tt.transaction_id=t.id ORDER BY g.name) AS tags
+                       FROM transactions t WHERE user_id = %s ORDER BY id""",
     "transfers": """SELECT id, from_wallet, to_wallet, amount::text AS amount, currency, occurred_at
                     FROM transfers WHERE user_id = %s ORDER BY id""",
 }

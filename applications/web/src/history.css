@@ -15,3 +15,5 @@
   .history-item .amount { flex:1; }
   .history-tools .ghost-button,.history-confirm .ghost-button { padding:8px 12px; font-size:13px; }
 }
+.entry-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.entry-tags span { background:#173448; color:#b0dfff; font-size:12px; border-radius:8px; padding:4px 8px; overflow-wrap:anywhere; }

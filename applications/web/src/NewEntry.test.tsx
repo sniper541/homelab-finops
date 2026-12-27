@@ -36,3 +36,13 @@ it("preserves the original timestamp and version only for an edit",()=>{
   expect(entryPayload(data,{item,mode:"copy"})).not.toHaveProperty("version");
   expect(()=>entryPayload(data,{item:{...item,deleted_at:"2025"},mode:"edit"})).toThrow();
 });
+
+it("normalizes tags and allows explicit removal",()=>{
+  const data=fields("1");
+  data.set("tags"," Работа , Семья ");
+  expect(entryPayload(data).tags).toEqual(["Работа","Семья"]);
+  data.set("tags","a,A");
+  expect(()=>entryPayload(data)).toThrow();
+  data.set("tags","");
+  expect(entryPayload(data).tags).toEqual([]);
+});

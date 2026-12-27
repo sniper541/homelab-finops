@@ -9,6 +9,7 @@ export type Category = {
 };
 
 export type Transaction = {
+  tags?:string[];
   wallet_id?: number | null;
   source?: string;
   version?: number;

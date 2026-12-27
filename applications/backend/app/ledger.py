@@ -54,7 +54,9 @@ def scoped(db, uid):
 
 def once(cur, uid, action, key, payload, create):
     # Serialize retries even before the first receipt exists.
-    digest = sha256(payload.model_dump_json().encode()).digest()
+    # Preserve pre-tag receipt bytes for requests that leave tags untouched.
+    exclude = {"tags"} if hasattr(payload, "tags") and payload.tags is None else None
+    digest = sha256(payload.model_dump_json(exclude=exclude).encode()).digest()
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (f"{uid}/{action}/{key}",))
     row = cur.execute("""SELECT payload_digest, resource_id FROM request_receipts

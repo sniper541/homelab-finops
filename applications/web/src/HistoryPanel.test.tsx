@@ -57,3 +57,14 @@ it("surfaces stale versions without automatic retries",async()=>{
  await expect(changeHistory(row,false)).rejects.toThrow("изменилась");
  expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+it("renders escaped tags and sends exact match and sorting only in the body",async()=>{
+ const html=renderToStaticMarkup(<HistoryPanel transactions={[{...row,tags:["<food>"]}]} refreshing={false} onRefresh={()=>{}}/>);
+ expect(html).toContain("#&lt;food&gt;");
+ const fetcher=vi.fn().mockResolvedValue(Response.json([]));
+ vi.stubGlobal("fetch",fetcher);
+ await searchHistory({search:"",kind:"",offset:0,deleted:false,tag:"private",order:"largest"},new AbortController().signal);
+ const [url,opts]=fetcher.mock.calls[0];
+ expect(url).not.toContain("private");
+ expect(JSON.parse(opts.body)).toMatchObject({tag:"private",order:"largest"});
+});
