@@ -1,6 +1,10 @@
 export type CategoryType = "income" | "expense";
 
 export type Category = {
+  parent_id?: number|null;
+  color?: string|null;
+  sort_order?:number;
+  version?:string;
   id: number;
   type: CategoryType;
   name: string;

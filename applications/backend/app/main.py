@@ -11,6 +11,7 @@ from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
+from app.categories import get_categories, router as categories_router
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
 from app.preferences import router as preferences_router
@@ -27,6 +28,7 @@ app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override
 app.add_middleware(HTTPMetrics)
 app.include_router(link_router)
 app.include_router(preferences_router)
+app.include_router(categories_router)
 bot = APIRouter(prefix="/bot", tags=["Telegram service"])
 
 
@@ -60,17 +62,6 @@ app.add_middleware(
 class UserRegisterRequest(RequestModel):
     telegram_username: str | None = Field(default=None, max_length=64)
     first_name: str | None = Field(default=None, max_length=128)
-
-class CategoryCreateRequest(RequestModel):
-    type: Literal["income", "expense"]
-    name: str = Field(min_length=1, max_length=100)
-    icon: str | None = Field(default=None, max_length=32)
-
-
-class CategoryUpdateRequest(RequestModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    icon: str | None = Field(default=None, max_length=32)
-
 
 class TransactionCreateRequest(RequestModel):
     category_id: int
@@ -407,170 +398,7 @@ def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_t
         "created_at": row[5],
         "updated_at": row[6],
     }
-@app.post("/categories")
-def create_category(
-    payload: CategoryCreateRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    if payload.type not in ("income", "expense"):
-        raise HTTPException(
-            status_code=400,
-            detail="Category type must be income or expense",
-        )
 
-    user_id = current_user["id"]
-
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                INSERT INTO categories (
-                    user_id,
-                    type,
-                    name,
-                    icon
-                )
-                VALUES (%s, %s, %s, %s)
-                RETURNING
-                    id,
-                    user_id,
-                    type,
-                    name,
-                    icon,
-                    is_active,
-                    created_at,
-                    updated_at
-                """,
-                (
-                    user_id,
-                    payload.type,
-                    payload.name,
-                    payload.icon,
-                ),
-            )
-
-            row = cur.fetchone()
-
-    return {
-        "id": row[0],
-        "user_id": row[1],
-        "type": row[2],
-        "name": row[3],
-        "icon": row[4],
-        "is_active": row[5],
-        "created_at": row[6],
-        "updated_at": row[7],
-    }
-
-@app.get("/categories")
-def get_categories(type: str | None = None, current_user: dict = Depends(get_current_user)):
-    user_id = current_user["id"]
-    if type is not None and type not in ("income", "expense"):
-        raise HTTPException(status_code=400, detail="Invalid category type")
-
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            if type:
-                cur.execute(
-                    """
-                    SELECT id, user_id, type, name, icon, is_active
-                    FROM categories
-                    WHERE user_id = %s
-                      AND type = %s
-                      AND is_active = true
-                    ORDER BY name
-                    """,
-                    (user_id, type),
-                )
-            else:
-                cur.execute(
-                    """
-                    SELECT id, user_id, type, name, icon, is_active
-                    FROM categories
-                    WHERE user_id = %s
-                      AND is_active = true
-                    ORDER BY type, name
-                    """,
-                    (user_id,),
-                )
-
-            rows = cur.fetchall()
-
-    return [
-        {
-            "id": row[0],
-            "user_id": row[1],
-            "type": row[2],
-            "name": row[3],
-            "icon": row[4],
-            "is_active": row[5],
-        }
-        for row in rows
-    ]
-
-
-@app.patch("/categories/{category_id}")
-def update_category(category_id: int, payload: CategoryUpdateRequest, current_user: dict = Depends(get_current_user)):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE categories
-                SET
-                    name = COALESCE(%s, name),
-                    icon = COALESCE(%s, icon),
-                    updated_at = now()
-                WHERE id = %s
-                  AND user_id = %s
-                  AND is_active = true
-                RETURNING id, user_id, type, name, icon, is_active
-                """,
-                (
-                    payload.name,
-                    payload.icon,
-                    category_id,
-                    current_user["id"],
-                ),
-            )
-
-            row = cur.fetchone()
-
-    if row is None:
-        raise HTTPException(status_code=404, detail="Category not found")
-
-    return {
-        "id": row[0],
-        "user_id": row[1],
-        "type": row[2],
-        "name": row[3],
-        "icon": row[4],
-        "is_active": row[5],
-    }
-
-
-@app.delete("/categories/{category_id}")
-def delete_category(category_id: int, current_user: dict = Depends(get_current_user)):
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                UPDATE categories
-                SET is_active = false,
-                    updated_at = now()
-                WHERE id = %s
-                  AND user_id = %s
-                  AND is_active = true
-                RETURNING id
-                """,
-                (category_id, current_user["id"]),
-            )
-
-            row = cur.fetchone()
-
-    if row is None:
-        raise HTTPException(status_code=404, detail="Category not found")
-
-    return {"status": "deleted"}
 
 @app.get("/reports/summary")
 def report_summary(current_user: dict = Depends(get_current_user)):
