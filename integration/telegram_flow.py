@@ -65,6 +65,10 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         await dispatch(10,"report",True)
         assert "11.22" in replies[-1]
         await dispatch(11,"transactions",True)
+        for i,period in enumerate(["day","week","month","year"],start=12):
+            await dispatch(i,"period:"+period,True)
+            assert "11.22" in replies[-1] and "Europe/Moscow" in replies[-1]
+            assert "Валюта не указана" in replies[-1]
         rows = (await client.get("/transactions",headers=owner)).json()
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]
         assert (await client.get("/transactions",headers=other)).json()==[]

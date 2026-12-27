@@ -323,6 +323,40 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+PERIODS = {"day":"День", "week":"Неделя", "month":"Месяц", "year":"Год"}
+
+
+def period_buttons():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(PERIODS[k], callback_data="period:"+k) for k in pair]
+        for pair in (("day", "week"), ("month", "year"))
+    ] + [[InlineKeyboardButton("За всё время", callback_data="report")]])
+
+
+async def period_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await acknowledge(query)
+    period = query.data.partition(":")[2]
+    if period not in PERIODS:
+        return
+    try:
+        result = await api_request("GET", "/reports/period",
+                                   telegram_id=update.effective_user.id, params={"period":period})
+        lines = [f"📊 {PERIODS[period]} · {result['timezone']}",
+                 f"{result['start']} — {result['end']}"]
+        if not result["totals"]:
+            lines.append("За этот период операций нет.")
+        for row in result["totals"]:
+            lines.extend(["", row["currency"] or "Валюта не указана",
+                          f"Операций: {row['count']}", f"Доходы: {row['income']}",
+                          f"Расходы: {row['expense']}", f"Разница: {row['net']}"])
+        lines.append("\n/menu — главное меню")
+        reply = "\n".join(lines)
+    except (httpx.HTTPError, KeyError, RuntimeError, ValueError):
+        reply = "Не удалось получить отчёт. Повторите позже."
+    await update.effective_message.reply_text(reply, reply_markup=period_buttons(), protect_content=True)
+
+
 async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if query:
@@ -341,8 +375,8 @@ async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📊 Общий отчёт\n\n"
             f"💰 Доходы: {result['income']}\n"
             f"💸 Расходы: {result['expense']}\n"
-            f"💳 Баланс: {result['balance']}",
-            reply_markup=main_menu(),
+            f"💳 Баланс: {result['balance']}\n\nВыберите период или /menu",
+            reply_markup=period_buttons(), protect_content=True,
         )
 
     except TelegramError:
@@ -534,6 +568,7 @@ def build(worker):
     application.add_handler(CommandHandler("help", help_menu))
     application.add_handler(CommandHandler("history", transactions))
     application.add_handler(CommandHandler("stats", report))
+    application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:(day|week|month|year)$"))
     application.add_handler(CommandHandler("settings", settings))
     application.add_handler(CommandHandler("cancel", cancel))
 

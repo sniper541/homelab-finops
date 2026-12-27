@@ -24,6 +24,7 @@ import {
 import { getDashboardData } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets from "./Wallets";
+import PeriodReport from "./PeriodReport";
 import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
 import AuthScreen from "./AuthScreen";
@@ -279,12 +280,13 @@ function Dashboard({
         </div>
 
         <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
+        <PeriodReport refresh={dashboard} />
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
           <HistoryPanel transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
 
-          <section className="panel" id="reports">
+          <section className="panel">
             <div className="panel__header">
               <div>
                 <h2>Сводка</h2>

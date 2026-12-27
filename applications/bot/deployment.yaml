@@ -100,12 +100,13 @@ spec:
           readinessProbe:
             exec:
               command:
-                - python
-                - -c
+                - /bin/sh
+                - -ec
                 - |
-                  import os, time
-                  p = "/run/finops/poll"
-                  raise SystemExit(0 if os.path.exists(p) and time.time()-os.stat(p).st_mtime < 100 else 1)
+                  seen=$(stat -c %Y /run/finops/poll)
+                  now=$(date +%s)
+                  age=$((now-seen))
+                  test "$age" -ge 0 && test "$age" -lt 100
             periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 2

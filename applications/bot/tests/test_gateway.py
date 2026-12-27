@@ -143,3 +143,14 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         api.assert_awaited_once()
         self.assertEqual(api.await_args.kwargs["update_id"],10)
         update.message.reply_text.assert_awaited_once()
+
+    async def test_month_callback(self):
+        msg=AsyncMock()
+        query=SimpleNamespace(answer=AsyncMock(),data="period:month")
+        update=SimpleNamespace(callback_query=query,effective_user=SimpleNamespace(id=1),effective_message=msg)
+        report=dict(start="2024-02-01",end="2024-02-29",timezone="Europe/Moscow",totals=[])
+        with patch.object(main,"api_request",AsyncMock(return_value=report)) as api:
+            await main.period_report(update,None)
+        api.assert_awaited_once_with("GET","/reports/period",telegram_id=1,params={"period":"month"})
+        self.assertIn("операций нет",msg.reply_text.await_args.args[0])
+        self.assertTrue(msg.reply_text.await_args.kwargs["protect_content"])

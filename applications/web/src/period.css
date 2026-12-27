@@ -1,0 +1,20 @@
+.period-report { margin-bottom:30px; scroll-margin-top:24px; padding:24px; border:1px solid var(--line); border-radius:20px; background:var(--panel); }
+.period-toolbar,.period-report h2,.period-toolbar label { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.period-report h2 { margin:0 auto 0 0; font-size:20px; letter-spacing:-.03em; }
+.period-report p,.period-report small,.period-toolbar label { color:var(--muted); font-size:13px; line-height:1.55; }
+.period-report p { margin:14px 0; }
+.period-toolbar input,.period-tabs { background:var(--bg); color:var(--text); border-radius:12px; border:1px solid var(--line); color-scheme:dark; }
+.period-toolbar input { padding:9px; font:inherit; max-width:100%; min-width:0; }
+.period-tabs { display:flex; flex-wrap:wrap; gap:2px; padding:4px; }
+.period-tabs button { border:0; background:transparent; color:var(--muted); border-radius:9px; font:inherit; font-size:14px; padding:10px 12px; cursor:pointer; }
+.period-tabs button[aria-pressed=true] { color:#102826; background:#88d9bf; }
+.period-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; border-top:1px solid var(--line); padding:16px 0; }
+.period-row strong { display:block; font-size:18px; font-weight:550; margin-top:4px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.period-row .income { color:#88d9bf; }
+.period-row .expense { color:#ffb589; }
+@media(max-width:850px) {
+  .period-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .period-report { padding:16px; }
+  .period-tabs button { flex:auto; padding:10px 6px; font-size:13px; }
+  .period-tabs { width:100%; }
+}
