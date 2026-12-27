@@ -27,3 +27,12 @@ it("excludes archived and non-RUB wallets",()=>{
     send={vi.fn()} onSaved={vi.fn()}/>);
   expect(html).not.toMatch(/Foreign|Archived|Добавить операцию/);
 });
+
+it("preserves the original timestamp and version only for an edit",()=>{
+  const data=fields("10,50");
+  const item={id:1,version:4,occurred_at:new Date(2025,1,1,10,15,37).toISOString(),
+    category:{id:4,type:"expense" as const,name:"Food"},amount:9};
+  expect(entryPayload(data,{item,mode:"edit"})).toMatchObject({version:4,occurred_at:item.occurred_at});
+  expect(entryPayload(data,{item,mode:"copy"})).not.toHaveProperty("version");
+  expect(()=>entryPayload(data,{item:{...item,deleted_at:"2025"},mode:"edit"})).toThrow();
+});

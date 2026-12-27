@@ -147,8 +147,23 @@ class Entry(RequestModel):
     description: str | None = Field(default=None, max_length=500)
 
 
+class Revision(Entry):
+    version: int = Field(ge=1, le=2**63-2)
+
+
+@app.put("/entries/{entry_id}")
+def revise_entry(entry_id: int, payload: Revision, key: Key, user: dict = Depends(get_current_user)):
+    if not 0 < entry_id < 2**63:
+        raise HTTPException(422, "Invalid entry")
+    return write_entry(payload, key, user, entry_id)
+
+
 @app.post("/entries")
 def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user)):
+    return write_entry(payload, key, user)
+
+
+def write_entry(payload, key, user, entry_id=None):
     uid = user["id"]
     name = (payload.new_category or "").strip()
     if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
@@ -156,6 +171,17 @@ def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user))
     event = {}
     with get_connection() as db, scoped(db, uid) as cur:
         def insert():
+            if entry_id is not None:
+                original = cur.execute("""
+                    SELECT version, deleted_at, currency FROM transactions
+                    WHERE id=%s AND user_id=%s FOR UPDATE
+                """, (entry_id,uid)).fetchone()
+                if not original:
+                    raise HTTPException(404, "Entry not found")
+                if original["deleted_at"] or original["version"] != payload.version:
+                    raise HTTPException(409, "Entry changed")
+                if original["currency"] not in (None, "RUB"):
+                    raise HTTPException(422, "Currency change not supported")
             wallet = cur.execute("""
                 SELECT currency FROM wallets WHERE user_id=%s AND id=%s
                 AND archived_at IS NULL FOR SHARE
@@ -178,6 +204,16 @@ def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user))
                 """, (uid, payload.type, payload.category_id)).fetchone()
                 if not category:
                     raise HTTPException(404, "Active category not found")
+            if entry_id is not None:
+                cur.execute("""
+                    UPDATE transactions SET category_id=%s,amount=%s,description=%s,
+                           occurred_at=%s,wallet_id=%s,currency='RUB',version=version+1,updated_at=now()
+                    WHERE id=%s AND user_id=%s
+                """, (category["id"],payload.amount,payload.description,payload.occurred_at,
+                      payload.wallet_id,entry_id,uid))
+                cur.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
+                               VALUES (%s,'entry.edit',%s,'allowed')""", (uid,key))
+                return entry_id
             row = cur.execute("""
                 INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
                                          wallet_id,currency,source)
@@ -188,7 +224,7 @@ def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user))
             event.update(row, amount=float(row["amount"]))
             return row["id"]
 
-        result = once(cur, uid, "entry", key, payload, insert)
+        result = once(cur, uid, "entry" if entry_id is None else f"edit.{entry_id}", key, payload, insert)
     if event:
         publish_transaction_created(event)
     return result

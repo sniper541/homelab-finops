@@ -18,9 +18,9 @@ export function moneyText(value:string, currency:string) {
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g," ") + "," + fraction.replace(/0+$/,"").padEnd(2,"0") + " " + currency;
 }
 
-async function request(path:string, options:RequestInit={}) {
+export async function ledgerRequest(path:string, options:RequestInit={}) {
   const token=await getAccessToken();
-  const response=await fetch(base+path,{...options,cache:"no-store",headers:{
+  const response=await fetch(base+path,{...options,redirect:"error",credentials:"omit",cache:"no-store",headers:{
     ...options.headers, Authorization:"Bearer "+token, Accept:"application/json"
   }});
   if(path==="/entries" && response.status===404)throw new Error("Счёт или категория недоступны. Обновите страницу.");
@@ -57,7 +57,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
     async function read(){
       let rows:Account[]=[];
       for(;;){
-        const page:Account[]=await request("/wallets?limit=200&archived="+archive+"&after="+(rows.at(-1)?.id??0));
+        const page:Account[]=await ledgerRequest("/wallets?limit=200&archived="+archive+"&after="+(rows.at(-1)?.id??0));
         if(!live) return;
         rows=rows.concat(page);
         if(page.length<200) break;
@@ -89,7 +89,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
     previous.current=body;
     pending.current=true;setSaving(true);setError("");
     try {
-      await request(mode==="move"?"/transfers":mode==="edit"?"/wallets/"+editing!.id:"/wallets",{
+      await ledgerRequest(mode==="move"?"/transfers":mode==="edit"?"/wallets/"+editing!.id:"/wallets",{
         method:mode==="edit"?"PUT":"POST", body,
         headers:{"Content-Type":"application/json","Idempotency-Key":key.current}
       });
@@ -103,7 +103,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
       {!archive && !loading && available.length>0 && <button className="ghost-button" onClick={()=>open("move")}><ArrowLeftRight/>Перевести</button>}
       {!archive && <button className="primary-button" onClick={()=>open("create")}><Plus/>Новый счёт</button>}
       {!archive && <NewEntry accounts={items} categories={categories} loading={loading}
-        send={(body,key)=>request("/entries",{method:"POST",body,
+        send={(body,key)=>ledgerRequest("/entries",{method:"POST",body,
           headers:{"Content-Type":"application/json","Idempotency-Key":key}})}
         onSaved={()=>{setNotice("Операция добавлена");setReload(v=>v+1);onRefresh?.()}} />}
     </div>

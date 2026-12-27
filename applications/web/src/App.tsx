@@ -286,7 +286,7 @@ function Dashboard({
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
-          <HistoryPanel transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
+          <HistoryPanel categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
 
           <section className="panel">
             <div className="panel__header">

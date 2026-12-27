@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { History, RotateCcw, Trash2 } from "lucide-react";
 import { getAccessToken } from "./auth";
 import { formatDate } from "./domain";
-import type { Transaction } from "./domain";
-import { moneyText } from "./Wallets";
+import NewEntry, {type Draft} from "./NewEntry";
+import type { Category, Transaction } from "./domain";
+import { moneyText, ledgerRequest } from "./Wallets";
 import "./history.css";
 
 type Filter = { deleted: boolean; offset: number; kind: string; search: string };
@@ -35,9 +36,27 @@ export function changeHistory(item: Transaction, deleted: boolean) {
   return post("/transactions/" + item.id + (deleted ? "/restore" : "/trash") + "?version=" + item.version);
 }
 
-export default function HistoryPanel({transactions, onRefresh, refreshing}: {
+export default function HistoryPanel({transactions, onRefresh, refreshing, categories=[]}: {
+  categories?:Category[];
   transactions: Transaction[]; onRefresh: () => void; refreshing: boolean
 }) {
+  type Wallet = {id:number; currency:string; name:string; archived:boolean};
+  const [editor,setEditor]=useState<{draft:Draft;accounts:Wallet[]}>();
+  async function openEditor(draft:Draft) {
+    if(lock.current || busy)return;
+    lock.current=true;
+    setSaving(true);setError("");setMessage("");setConfirm(null);
+    try {
+      const accounts:Wallet[]=[];
+      for(;;) {
+        const page:Wallet[]=await ledgerRequest("/wallets?archived=false&limit=200&after="+(accounts.at(-1)?.id??0));
+        accounts.push(...page);
+        if(page.length<200)break;
+      }
+      setEditor({draft,accounts});
+    } catch {setError("Не удалось загрузить счета.");}
+    finally {lock.current=false;setSaving(false);}
+  }
   const [filter, setFilter] = useState<Filter | null>(null);
   const [rows, setRows] = useState<Transaction[]>([]);
   const [pending, setPending] = useState(false);
@@ -96,6 +115,19 @@ export default function HistoryPanel({transactions, onRefresh, refreshing}: {
   }
 
   return <section className="panel panel--wide history-panel" id="history">
+    {editor && <div className="ledger">
+      <NewEntry draft={editor.draft} accounts={editor.accounts} categories={categories}
+        loading={false} onDismiss={()=>setEditor(undefined)} onSaved={()=>{
+          setMessage(editor.draft.mode==="edit"?"Операция изменена.":"Копия создана.");
+          setEditor(undefined);onRefresh();
+        }} send={(body,key)=>{
+          const editing=editor.draft.mode==="edit";
+          return ledgerRequest(editing?"/entries/"+editor.draft.item.id:"/entries",{
+            method:editing?"PUT":"POST", body,
+            headers:{"Content-Type":"application/json","Idempotency-Key":key}
+          });
+        }}/>
+    </div>}
     <div className="panel__header">
       <h2>{deleted ? "Корзина" : filter ? "Все операции" : "Последние операции"}</h2>
       <History aria-hidden="true"/>
@@ -138,6 +170,13 @@ export default function HistoryPanel({transactions, onRefresh, refreshing}: {
           <small>№ {item.id}{item.source==="web"?" · Web":""}
             {item.wallet_id ? " · Счёт № "+item.wallet_id : " · Без счёта"}</small></div>
         <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
+        {filter && !deleted && !confirm && (!item.currency || item.currency==="RUB") &&
+          <div className="history-tools">
+            <button className="ghost-button" disabled={busy || !item.version}
+              onClick={()=>openEditor({item,mode:"edit"})}>Изменить</button>
+            <button className="ghost-button" disabled={busy}
+              onClick={()=>openEditor({item,mode:"copy"})}>Копировать</button>
+          </div>}
         {filter && (confirm === item.id ? <div className="history-confirm">
           <span>{deleted ? "Вернуть операцию в баланс?" : "Переместить операцию в корзину? Сумма исключится из баланса."}</span>
           <button className="ghost-button" disabled={busy} onClick={() => setConfirm(null)}>Отмена</button>
