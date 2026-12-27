@@ -30,6 +30,7 @@ import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
 import ProfileSettings from "./ProfileSettings";
 import CategoryLibrary from "./CategoryLibrary";
+import Planning from "./Planning";
 import AuthScreen from "./AuthScreen";
 import {
   formatCurrency,
@@ -285,6 +286,7 @@ function Dashboard({
         <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
         <CategoryLibrary items={dashboard.categories} onRefresh={onRefresh}/>
         <PeriodReport refresh={dashboard} />
+        <Planning categories={dashboard.categories} refresh={dashboard} onRefresh={onRefresh}/>
         <section className="dashboard-grid">
           <TrendChart transactions={dashboard.transactions} />
           <CategoryBreakdown transactions={dashboard.transactions} />
