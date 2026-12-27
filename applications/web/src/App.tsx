@@ -28,6 +28,7 @@ import Wallets from "./Wallets";
 import PeriodReport from "./PeriodReport";
 import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
+import ProfileSettings from "./ProfileSettings";
 import AuthScreen from "./AuthScreen";
 import {
   formatCurrency,
@@ -322,6 +323,7 @@ function Dashboard({
           </section>
         </section>
         <PersonalData />
+        <ProfileSettings onRefresh={onRefresh} />
       </section>
     </main>
   );
