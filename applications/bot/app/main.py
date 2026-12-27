@@ -5,6 +5,7 @@ from decimal import Decimal
 import httpx
 from service_auth import access_token
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import TelegramError
 from telegram.ext import (
     Application,
     ApplicationHandlerStop,
@@ -107,6 +108,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "FinOps поможет учитывать доходы и расходы.",
             reply_markup=main_menu(),
         )
+    except TelegramError:
+        raise
     except Exception:
         await update.message.reply_text(
             "Не удалось подключиться к FinOps API. Попробуй позже."
@@ -131,13 +134,21 @@ async def ensure_user(update: Update, context: ContextTypes.DEFAULT_TYPE):
     return update.effective_user.id
 
 
+async def acknowledge(query):
+    # A stale callback ID or a slow Telegram acknowledgement must not block the action.
+    try:
+        await asyncio.wait_for(query.answer(), timeout=3)
+    except (asyncio.TimeoutError, TelegramError) as exc:
+        print("Callback acknowledgement skipped", type(exc).__name__, flush=True)
+
+
 async def begin_transaction(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
 ):
     query = update.callback_query
     if query:
-        await query.answer()
+        await acknowledge(query)
         income = query.data == "add_income"
     else:
         income = update.message.text.split()[0].split("@")[0].lower() == "/income"
@@ -177,8 +188,7 @@ async def receive_amount(
     if not categories:
         await update.message.reply_text(
             "Для этого типа операций пока нет категорий.\n"
-            "Создай категорию через API/Swagger, "
-            "а позже добавим создание прямо в боте.",
+            "В приложении выберите рублёвый счёт и создайте категорию при вводе операции.",
             reply_markup=main_menu(),
         )
         return ConversationHandler.END
@@ -210,7 +220,7 @@ async def receive_category(
     context: ContextTypes.DEFAULT_TYPE,
 ):
     query = update.callback_query
-    await query.answer()
+    await acknowledge(query)
 
     category_id = int(query.data.split(":")[1])
     context.user_data["category_id"] = category_id
@@ -264,7 +274,7 @@ async def receive_description(
 
 async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await query.answer()
+    await acknowledge(query)
 
     telegram_id = await ensure_user(update, context)
 
@@ -304,6 +314,8 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=main_menu(),
         )
 
+    except TelegramError:
+        raise
     except Exception:
         await query.message.reply_text(
             "Не удалось получить категории.",
@@ -314,7 +326,7 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if query:
-        await query.answer()
+        await acknowledge(query)
 
     telegram_id = update.effective_user.id
 
@@ -333,6 +345,8 @@ async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=main_menu(),
         )
 
+    except TelegramError:
+        raise
     except Exception:
         await update.effective_message.reply_text(
             "Не удалось получить отчёт.",
@@ -346,7 +360,7 @@ async def transactions(
 ):
     query = update.callback_query
     if query:
-        await query.answer()
+        await acknowledge(query)
 
     telegram_id = update.effective_user.id
 
@@ -384,6 +398,8 @@ async def transactions(
             reply_markup=main_menu(),
         )
 
+    except TelegramError:
+        raise
     except Exception:
         await update.effective_message.reply_text(
             "Не удалось получить операции.",
@@ -394,7 +410,7 @@ async def transactions(
 async def settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if query:
-        await query.answer()
+        await acknowledge(query)
 
     await update.effective_message.reply_text(
         "⚙️ Профиль FinOps\n\n"
@@ -412,7 +428,7 @@ async def settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if query:
-        await query.answer()
+        await acknowledge(query)
     after = int(query.data.split(":")[1]) if query else 0
     message = update.effective_message
     try:
@@ -433,6 +449,8 @@ async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
         buttons.append([InlineKeyboardButton("Открыть счета", url="https://app.sniper541.com/#wallets")])
         await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons),
                                  disable_web_page_preview=True)
+    except TelegramError:
+        raise
     except (httpx.HTTPError, KeyError, ValueError, RuntimeError):
         await message.reply_text("Не удалось загрузить счета. Проверьте регистрацию через /start и повторите /balance.")
 

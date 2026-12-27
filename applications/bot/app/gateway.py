@@ -63,16 +63,24 @@ class Worker(BaseRequest):
             body = {"json": request_data.parameters}
         else:
             body = {"data": params}
+        endpoint = url.rsplit("/", 1)[1]
+        headers = {"Authorization": "Bearer " + self._secret}
+        # Isolate long polls and replies on this route. Keep one shared SDK client.
+        if endpoint in {"getUpdates", "sendMessage", "answerCallbackQuery"}:
+            headers["Connection"] = "close"
         try:
             res = await self.client.request(
-                method, url, headers={"Authorization": "Bearer " + self._secret},
+                method, url, headers=headers,
                 timeout=httpx.Timeout(20, read=65 if url.endswith("/getUpdates") else 20,
                                       connect=8, pool=5, write=40), **body)
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            print("Worker timeout", endpoint if endpoint in {"getUpdates", "sendMessage", "answerCallbackQuery"} else "method", type(exc).__name__, flush=True)
             raise TimedOut() from None
         except httpx.HTTPError:
             raise NetworkError("Worker connection failed") from None
         code = res.status_code
+        if code != 200:
+            print("Worker status", code, flush=True)
         if code == 429:
             try:
                 delay = int(res.json()["parameters"]["retry_after"])
@@ -128,7 +136,7 @@ async def poll(app, stop):
                 if offset is not None and update.update_id < offset:
                     continue
                 await app.process_update(update)
-                print("Update handled" if not update.callback_query else "Callback handled", flush=True)
+                print("Update dispatched" if not update.callback_query else "Callback dispatched", flush=True)
                 offset = update.update_id + 1
                 HEARTBEAT.touch()
         except Exception as exc:

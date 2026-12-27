@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from telegram.error import Conflict, Forbidden, InvalidToken, NetworkError, RetryAfter, TimedOut
+from telegram.error import BadRequest, Conflict, Forbidden, InvalidToken, NetworkError, RetryAfter, TimedOut
 from telegram import Update
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
@@ -123,3 +123,23 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         keys=[c.kwargs["headers"]["Idempotency-Key"] for c in client.request.await_args_list]
         self.assertEqual(keys[0],keys[1])
         self.assertNotEqual(keys[1],keys[2])
+
+    async def test_stale_ack_does_not_block_buttons(self):
+        for error in [TimedOut(),BadRequest("expired"),asyncio.TimeoutError()]:
+            query=SimpleNamespace(answer=AsyncMock(side_effect=error),data="balance:0")
+            msg=AsyncMock()
+            update=SimpleNamespace(callback_query=query,effective_user=SimpleNamespace(id=1),effective_message=msg)
+            with patch.object(main,"api_request",AsyncMock(return_value=[])):
+                await main.balance(update,None)
+                await main.settings(update,None)
+            self.assertEqual(msg.reply_text.await_count,2)
+
+    async def test_lost_confirmation_ends_transaction(self):
+        update=SimpleNamespace(update_id=10, effective_user=SimpleNamespace(id=1),
+            message=SimpleNamespace(text="-",reply_text=AsyncMock(side_effect=TimedOut())))
+        ctx=SimpleNamespace(user_data=dict(user_id=1,category_id=1,transaction_type="expense",amount="2.00"))
+        with patch.object(main,"api_request",AsyncMock(return_value={"amount":2})) as api:
+            self.assertEqual(await main.receive_description(update,ctx),main.ConversationHandler.END)
+        api.assert_awaited_once()
+        self.assertEqual(api.await_args.kwargs["update_id"],10)
+        update.message.reply_text.assert_awaited_once()

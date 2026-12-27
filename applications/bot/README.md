@@ -13,7 +13,7 @@
 cd /home/sniper541/homelab-finops
 k(){ kubectl --kubeconfig=/home/sniper541/.kube/config "$@"; }
 k -n finops get pods -l app=finops-bot
-k -n finops logs deploy/finops-bot -c finops-bot --tail=100 | grep -Ex 'Worker identity verified, polling started|Polling successful|Polling paused [A-Za-z]+ [0-9]+|Handler failure [A-Za-z]+|Callback handled|Update handled|Startup failed [A-Za-z]+'
+k -n finops logs deploy/finops-bot -c finops-bot --tail=100 | grep -Ex 'Worker identity verified, polling started|Polling successful|Polling paused [A-Za-z]+ [0-9]+|Handler failure [A-Za-z]+|Callback dispatched|Update dispatched|Callback acknowledgement skipped [A-Za-z]+|Worker status [0-9]+|Worker timeout [A-Za-z]+ [A-Za-z]+|Startup failed [A-Za-z]+'
 # Только для согласованного перезапуска
 k -n finops rollout restart deployment/finops-bot
 k -n finops rollout status deployment/finops-bot --timeout=240s
