@@ -11,6 +11,7 @@ from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
+from app.period import period_router
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 
@@ -569,5 +570,7 @@ def bot_summary(user: dict = Depends(get_bot_user)):
 
 app.include_router(ledger_router(get_current_user))
 bot.include_router(ledger_router(get_bot_user))
+app.include_router(period_router(get_current_user))
+bot.include_router(period_router(get_bot_user))
 app.include_router(bot)
 app.include_router(personal_router)
