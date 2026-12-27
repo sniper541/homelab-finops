@@ -82,7 +82,7 @@ prometheus-node-exporter:
       cpu: 20m
       memory: 32Mi
     limits:
-      cpu: 150m
+      cpu: 350m
       memory: 64Mi
 
 # У k3s эти control-plane metrics обычно не опубликованы
