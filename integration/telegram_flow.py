@@ -48,7 +48,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         else:
             body = {"message":dict(message,text=text)}
             if text.startswith("/"):
-                body["message"]["entities"] = [dict(type="bot_command",offset=0,length=len(text))]
+                body["message"]["entities"] = [dict(type="bot_command",offset=0,length=len(text.split()[0]))]
         n=len(replies)
         await application.process_update(Update.de_json(dict(update_id=i,**body),application.bot))
         assert len(replies)==n+1 and "Не удалось" not in replies[-1]
@@ -72,5 +72,35 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         rows = (await client.get("/transactions",headers=owner)).json()
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]
         assert (await client.get("/transactions",headers=other)).json()==[]
+
+        # A separate synthetic Telegram-only account, never the existing owner.
+        import time
+        import uuid
+        from app.database import get_connection
+        monkeypatch.setenv("FINOPS_LINKING", "enabled")
+        person["id"] = message["chat"]["id"] = 90505
+        await dispatch(20,"/start")
+        await dispatch(21,"/link")
+        first = replies[-1].splitlines()[-1]
+        guest = {"Authorization":"Bearer "+issue_token(sid=str(uuid.uuid4()),auth_time=int(time.time()))}
+        response = await client.post("/link/accept",headers=guest,json={"code":first})
+        assert response.status_code == 200
+        command = "/linkconfirm "+response.json()["code"]
+        await dispatch(22,command)
+        assert "Профиль связан" in replies[-1]
+        assert (await client.get("/auth/me",headers=guest)).json()["telegram_id"] == 90505
+        await dispatch(23,command)
+        assert "недоступна" in replies[-1]
+        with get_connection() as db:
+            db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s", (users[1]["id"],))
+        person["id"] = message["chat"]["id"] = 90606
+        web = {"Authorization":"Bearer "+issue_token(users[1]["sub"],sid=str(uuid.uuid4()),auth_time=int(time.time()))}
+        first = (await client.post("/link/start",headers=web)).json()["code"]
+        await dispatch(24,"/start connect")
+        assert "Новый профиль не создан" in replies[-1]
+        await dispatch(25,"/linkaccept "+first)
+        second = replies[-1].splitlines()[-1]
+        assert (await client.post("/link/confirm",headers=web,json={"code":second})).status_code == 200
+        assert (await client.get("/auth/me",headers=web)).json()["telegram_id"] == 90606
     finally:
         await application.shutdown()

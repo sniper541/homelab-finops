@@ -1,3 +1,4 @@
+import AccountLink from "./AccountLink";
 import { useEffect, useRef, useState } from "react";
 import { Download, Fingerprint } from "lucide-react";
 import { getAccessToken, keycloak } from "./auth";
@@ -27,6 +28,7 @@ export function linkMessage(id: unknown) {
 }
 
 export default function PersonalData() {
+  const [unlinked,setUnlinked] = useState(false);
   const [identity,setIdentity] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState("");
@@ -53,7 +55,10 @@ export default function PersonalData() {
       if (action === "profile") {
         const profile = await response.json();
         if (!controller.signal.aborted && keycloak.authenticated && !document.hidden)
-          setIdentity(linkMessage(profile.telegram_id));
+          {
+            setIdentity(linkMessage(profile.telegram_id));
+            setUnlinked(profile.telegram_id === null);
+          }
       } else {
         const file = await response.blob();
         if (controller.signal.aborted || !keycloak.authenticated) return;
@@ -76,6 +81,7 @@ export default function PersonalData() {
     <article>
       <h2>Привязка Telegram</h2>
       <p>Сравните ID с ответом на /settings в личном чате с ботом. При несовпадении не вводите финансовые данные.</p>
+      {unlinked && <AccountLink owner />}
       {identity && <strong role="status">{identity}</strong>}
       <button className="ghost-button" disabled={!!busy} onClick={() => run("profile")}>
         <Fingerprint aria-hidden="true"/>{identity ? "Скрыть" : busy === "profile" ? "Проверяем…" : "Показать привязку"}

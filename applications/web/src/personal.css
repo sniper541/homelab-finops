@@ -6,3 +6,13 @@
 .personal-data button { margin-top:auto; }
 .personal-data [role=alert] { color:#ffb6bd; grid-column:1/-1; }
 @media(max-width:840px) { .personal-data { grid-template-columns:minmax(0,1fr); } }
+.link-page { min-height:100svh; display:grid; place-items:center; padding:16px; background:#080d14; color:#edf4fb; }
+.link-page article { width:min(100%,480px); min-width:0; display:grid; gap:20px; border-radius:20px; padding:24px; background:#101d2a; border:1px solid #26394a; }
+.link-page h1 { font-size:24px; margin:0; }
+.account-link,.account-link form,.account-link label { display:grid; gap:12px; min-width:0; width:100%; }
+.account-link p { font-size:14px; line-height:1.55; margin:0; color:#bdd1e2; }
+.account-link input,.account-link code { min-width:0; width:100%; border:1px solid #476881; padding:12px; border-radius:10px; color:#e7f5ff; background:#081421; font-size:16px; }
+.account-link code { user-select:all; overflow-wrap:anywhere; color:#a5d9ff; }
+.account-link [role=alert] { color:#ffb6bd; }
+.account-link button { height:auto; white-space:normal; }
+.account-link a { color:#a5d9ff; text-decoration:underline; }

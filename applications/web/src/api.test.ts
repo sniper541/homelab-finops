@@ -3,7 +3,7 @@ vi.mock("./auth", () => ({
   getAccessToken: vi.fn(), AuthenticationError: class AuthenticationError extends Error {}
 }));
 import { AuthenticationError, getAccessToken } from "./auth";
-import { getDashboardData } from "./api";
+import { getDashboardData, MissingProfile } from "./api";
 
 describe("authenticated dashboard requests", () => {
   const fetchMock = vi.fn();
@@ -35,6 +35,13 @@ describe("authenticated dashboard requests", () => {
   it.each([401, 403])("does not hide HTTP %s behind mock data", async (status) => {
     fetchMock.mockResolvedValue({ ok: false, status });
     await expect(getDashboardData()).rejects.toBeInstanceOf(AuthenticationError);
+  });
+
+  it("offers linking only on the explicit missing-profile response", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({detail:"User is not linked to FinOps"},{status:403})));
+    await expect(getDashboardData()).rejects.toBeInstanceOf(MissingProfile);
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({detail:"Forbidden"},{status:403})));
+    await expect(getDashboardData()).rejects.not.toBeInstanceOf(MissingProfile);
   });
 
   it("reports an API outage instead of displaying made-up financial data", async () => {

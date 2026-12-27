@@ -21,7 +21,8 @@ import {
   MonitorSmartphone,
   Wallet
 } from "lucide-react";
-import { getDashboardData } from "./api";
+import AccountLink from "./AccountLink";
+import { getDashboardData, MissingProfile } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets from "./Wallets";
 import PeriodReport from "./PeriodReport";
@@ -329,6 +330,7 @@ function Dashboard({
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardState>(defaultState);
   const [isLoading, setIsLoading] = useState(false);
+  const [missing,setMissing] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(keycloak.authenticated));
   const [message, setMessage] = useState("");
 
@@ -341,7 +343,8 @@ export default function App() {
     } catch (error) {
       setDashboard(defaultState);
       setMessage(error instanceof Error ? error.message : "Не удалось загрузить данные.");
-      if (error instanceof AuthenticationError) setIsAuthenticated(false);
+      if (error instanceof MissingProfile) setMissing(true);
+      else if (error instanceof AuthenticationError) setIsAuthenticated(false);
     } finally {
       setIsLoading(false);
     }
@@ -363,6 +366,13 @@ export default function App() {
   }, [isAuthenticated]);
 
   if (!isAuthenticated) return <AuthScreen message={message} />;
+  if (missing) return <main className="link-page"><article>
+    <h1>Подключить профиль бота</h1>
+    <p>Вход выполнен. У этого аккаунта пока нет доступа к активному профилю FinOps.</p>
+    <AccountLink owner={false} />
+    <button className="ghost-button" onClick={handleLogout}>Выйти</button>
+    {message && message !== "Нет доступа к профилю." && <p role="alert">{message}</p>}
+  </article></main>;
 
   return (
     <>

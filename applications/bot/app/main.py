@@ -98,7 +98,57 @@ async def get_or_create_user(telegram_user):
     )
 
 
+async def link_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Never call get_or_create_user here. A new row would block the link.
+    await private_chat_only(update, context)
+    msg = update.message
+    command = msg.text.split()[0].split("@")[0].lower()
+    action = {"/link": "start", "/linkaccept": "accept", "/linkconfirm": "confirm",
+              "/linkcancel": "cancel"}[command]
+    if getattr(msg, "forward_origin", None) or getattr(msg, "via_bot", None):
+        await msg.reply_text("Пересланные команды привязки запрещены.")
+        return
+    args = context.args or []
+    data = {}
+    if action in ("accept", "confirm"):
+        if len(args) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]{32}", args[0]):
+            await msg.reply_text("После команды вставьте один код из своего кабинета FinOps.")
+            return
+        data["code"] = args[0]
+    elif args:
+        await msg.reply_text("Для этой команды код не нужен.")
+        return
+    try:
+        result = await api_request("POST", "/link/" + action, telegram_id=update.effective_user.id, json=data)
+        if action in ("start", "accept"):
+            code = result["code"]
+            if not re.fullmatch(r"[A-Za-z0-9_-]{32}", code):
+                raise ValueError()
+            instruction = ("Введите код в своём кабинете app.sniper541.com. Затем отправьте сюда "
+                           "/linkconfirm и ответный код. Для отмены — /linkcancel."
+                           if action == "start" else "Введите ответный код в своём кабинете app.sniper541.com.")
+            text = ("Привязка даёт доступ ко всем финансам. Не передавайте код другим людям. "
+                    "На оба шага есть 3 минуты с начала привязки.\n" + instruction + "\n" + code)
+        elif action == "confirm" and result.get("linked") is True:
+            text = "Профиль связан. Обновите кабинет и проверьте привязку через /settings."
+        elif action == "cancel" and result.get("linked") is False:
+            text = "Запрос отменён. Уже действующие связи сохранены."
+        else:
+            raise ValueError()
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        text = ("Привязка недоступна. Проверьте /settings и срок кода. "
+                "Два существующих профиля объединить нельзя.")
+    await msg.reply_text(text, protect_content=True, disable_web_page_preview=True)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if getattr(context, "args", None) == ["connect"]:
+        await update.message.reply_text(
+            "Новый профиль не создан. Откройте раздел привязки в своём кабинете FinOps "
+            "и отправьте сюда команду /linkaccept с кодом. Чужие коды не используйте.",
+            protect_content=True,
+        )
+        return
     try:
         user = await get_or_create_user(update.effective_user)
         context.user_data["user_id"] = user["id"]
@@ -493,7 +543,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
         "/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
-        "/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
+        "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
 
@@ -559,6 +609,7 @@ def build(worker):
         ],
     )
 
+    application.add_handler(CommandHandler(["link", "linkaccept", "linkconfirm", "linkcancel"], link_account))
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("menu", menu))
 

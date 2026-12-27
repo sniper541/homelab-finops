@@ -60,3 +60,6 @@ the flag alone does not enable registration on the server.
 
 Theme build, initial ArgoCD adoption, realm settings and rollback:
 [Keycloak theme instructions](../keycloak/README.md).
+
+### Connect an existing profile
+A 403 with the specific unlinked-profile response offers the bot proof screen, never a new ledger. For a Web-only ledger, use the profile check and open the connect link before sending /start. The only Telegram deep-link parameter is the fixed word connect. See the [bot guide](../bot/README.md). Never log or persist either code.

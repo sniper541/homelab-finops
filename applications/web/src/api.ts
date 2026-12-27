@@ -3,6 +3,8 @@ import { AuthenticationError, getAccessToken } from "./auth";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
+export class MissingProfile extends AuthenticationError {}
+
 type DashboardData = {
   summary: Summary;
   transactions: Transaction[];
@@ -18,6 +20,10 @@ async function getJson<T>(path: string, token: string): Promise<T> {
     }
   });
 
+  if (response.status === 403 && response.headers?.get("content-type")?.startsWith("application/json")) {
+    const body = await response.json().catch(() => null);
+    if (body?.detail === "User is not linked to FinOps") throw new MissingProfile("Нет доступа к профилю.");
+  }
   if (response.status === 401 || response.status === 403) {
     throw new AuthenticationError("Нет доступа к API. Попробуйте войти снова.");
   }
