@@ -5,6 +5,10 @@ from contextlib import asynccontextmanager
 
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
+from app.database import close_pool, open_pool
+
+POOL = Gauge("finops_db_pool", "Pool size, available connections and waiting requests", ["stat"])
+
 REQUESTS = Counter("finops_http_requests_total", "Completed API requests", ["method", "route", "status"])
 DURATION = Histogram("finops_http_request_duration_seconds", "API response duration", ["method", "route"],
                      buckets=(.01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))
@@ -18,8 +22,12 @@ async def metrics_lifespan(app):
     if os.getenv("METRICS_PORT"):
         server, thread = start_http_server(int(os.environ["METRICS_PORT"]), addr="0.0.0.0")
     try:
+        pool = open_pool()
+        for stat in ("pool_size", "pool_available", "requests_waiting", "pool_max"):
+            POOL.labels(stat).set_function(lambda key=stat: pool.get_stats().get(key, 0))
         yield
     finally:
+        close_pool()
         if server:
             server.shutdown()
             server.server_close()

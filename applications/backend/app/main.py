@@ -7,7 +7,8 @@ from decimal import Decimal
 from typing import Literal
 
 from app.auth import bot_telegram_id, get_bot_user, get_current_user
-from app.database import get_connection
+from app.database import DatabaseUnavailable, get_connection
+from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
 from app.personal import router as personal_router
@@ -21,6 +22,12 @@ def reject_identity_override(request: Request):
 app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override)], lifespan=metrics_lifespan)
 app.add_middleware(HTTPMetrics)
 bot = APIRouter(prefix="/bot", tags=["Telegram service"])
+
+
+@app.exception_handler(DatabaseUnavailable)
+async def unavailable(request, exc):
+    return JSONResponse({"detail": "Database unavailable"}, status_code=503,
+                        headers={"Retry-After": "2"})
 
 
 class RequestModel(BaseModel):

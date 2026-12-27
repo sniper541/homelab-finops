@@ -6,3 +6,4 @@ PyJWT[crypto]==2.14.0
 confluent-kafka==2.11.1
 alembic==1.16.5
 prometheus-client==0.26.0
+psycopg-pool==3.3.4
