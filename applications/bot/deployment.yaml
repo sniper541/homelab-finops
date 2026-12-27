@@ -26,13 +26,17 @@ spec:
         vault.hashicorp.com/role: "finops-bot"
         vault.hashicorp.com/agent-service-account-token-volume-name: "vault-auth"
 
-        # Telegram Bot Token
-        vault.hashicorp.com/agent-inject-secret-telegram-token: "finops/data/bot"
-        vault.hashicorp.com/agent-inject-template-telegram-token: |
+        vault.hashicorp.com/agent-run-as-group: "10001"
+        vault.hashicorp.com/agent-run-as-user: "10001"
+        vault.hashicorp.com/error-on-missing-key-worker: "true"
+        vault.hashicorp.com/error-on-missing-key-keycloak-client-secret: "true"
+
+        vault.hashicorp.com/agent-inject-secret-worker: "finops/data/bot"
+        vault.hashicorp.com/agent-inject-template-worker: |
           {{- with secret "finops/data/bot" -}}
-          {{ .Data.data.TELEGRAM_BOT_TOKEN }}
+          {{ .Data.data.TELEGRAM_PROXY_SECRET }}
           {{- end }}
-        vault.hashicorp.com/agent-inject-perms-telegram-token: "0440"
+        vault.hashicorp.com/agent-inject-perms-worker: "0440"
 
         # Keycloak client secret
         vault.hashicorp.com/agent-inject-secret-keycloak-client-secret: "finops/data/bot"
@@ -42,22 +46,15 @@ spec:
           {{- end }}
         vault.hashicorp.com/agent-inject-perms-keycloak-client-secret: "0440"
 
-        # SSH private key for Telegram proxy
-        vault.hashicorp.com/agent-inject-secret-id_ed25519: "finops/data/bot-proxy"
-        vault.hashicorp.com/agent-inject-template-id_ed25519: |
-          {{- with secret "finops/data/bot-proxy" -}}
-          {{ .Data.data.id_ed25519 }}
-          {{- end }}
-        vault.hashicorp.com/agent-inject-perms-id_ed25519: "0440"
-
     spec:
       serviceAccountName: finops-bot
+      terminationGracePeriodSeconds: 100
       automountServiceAccountToken: false
       volumes:
-        - name: proxy-known-hosts
-          configMap:
-            name: finops-proxy-known-hosts
-            defaultMode: 0444
+        - name: health
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
         - name: vault-auth
           projected:
             sources:
@@ -68,39 +65,28 @@ spec:
 
       securityContext:
         runAsNonRoot: true
-        fsGroup: 10002
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
 
       containers:
         - name: finops-bot
-          image: ghcr.io/sniper541/homelab-finops/finops-bot:24df9b17e7cb832d31162807a902fa71a8ae93b2
+          image: ghcr.io/sniper541/homelab-finops/finops-bot:94f33083e2bc070438c3d18b062f833b1973cc77
           imagePullPolicy: Always
 
           command:
             - /bin/sh
             - -ec
             - |
-              export TELEGRAM_BOT_TOKEN="$(cat /vault/secrets/telegram-token)"
+              export TELEGRAM_PROXY_SECRET="$(cat /vault/secrets/worker)"
               export KEYCLOAK_CLIENT_SECRET="$(cat /vault/secrets/keycloak-client-secret)"
 
-              echo "Waiting for SOCKS proxy on 127.0.0.1:1080..."
-              python - <<'PY'
-              import socket, time
-              while True:
-                  try:
-                      with socket.create_connection(("127.0.0.1",1080),timeout=2) as sock:
-                          sock.sendall(bytes([5,1,0]))
-                          if sock.recv(2,socket.MSG_WAITALL) == bytes([5,0]):
-                              break
-                  except OSError:
-                      pass
-                  time.sleep(5)
-              PY
-
-              echo "SOCKS proxy is ready"
+              test -n "$TELEGRAM_PROXY_SECRET" && test -n "$KEYCLOAK_CLIENT_SECRET" || exit 1
               exec python app/main.py
 
+          volumeMounts:
+            - name: health
+              mountPath: /run/finops
           env:
             - name: FINOPS_API_URL
               value: "https://api.sniper541.com"
@@ -108,27 +94,19 @@ spec:
             - name: KEYCLOAK_TOKEN_URL
               value: "https://auth.sniper541.com/realms/finops/protocol/openid-connect/token"
 
-            - name: TELEGRAM_PROXY_URL
-              value: "socks5://127.0.0.1:1080"
+            - name: TELEGRAM_API_URL
+              value: "https://telegram-api-proxy.sniper28-06-541.workers.dev"
 
-          # PID 1 must have left the startup wait. This only tests local SOCKS,
-          # not the availability of the external Telegram service.
           readinessProbe:
             exec:
               command:
                 - python
                 - -c
                 - |
-                  import socket, sys
-                  if b"app/main.py" not in open("/proc/1/cmdline","rb").read().split(bytes([0])):
-                      sys.exit(1)
-                  try:
-                      with socket.create_connection(("127.0.0.1",1080),timeout=2) as sock:
-                          sock.sendall(bytes([5,1,0]))
-                          sys.exit(0 if sock.recv(2,socket.MSG_WAITALL) == bytes([5,0]) else 1)
-                  except OSError:
-                      sys.exit(1)
-            periodSeconds: 20
+                  import os, time
+                  p = "/run/finops/poll"
+                  raise SystemExit(0 if os.path.exists(p) and time.time()-os.stat(p).st_mtime < 100 else 1)
+            periodSeconds: 15
             timeoutSeconds: 5
             failureThreshold: 2
 
@@ -146,55 +124,6 @@ spec:
             runAsNonRoot: true
             runAsUser: 10001
             runAsGroup: 10001
-            capabilities:
-              drop:
-                - ALL
-
-        - name: ssh-proxy
-          image: ghcr.io/sniper541/homelab-finops/finops-ssh-proxy:24df9b17e7cb832d31162807a902fa71a8ae93b2
-          imagePullPolicy: Always
-
-          args:
-            - "-N"
-            - "-D"
-            - "127.0.0.1:1080"
-            - "-i"
-            - "/vault/secrets/id_ed25519"
-            - "-o"
-            - "BatchMode=yes"
-            - "-o"
-            - "StrictHostKeyChecking=yes"
-            - "-o"
-            - "UserKnownHostsFile=/etc/finops-ssh/known_hosts"
-            - "-o"
-            - "HostKeyAlgorithms=ssh-ed25519"
-            - "-o"
-            - "ExitOnForwardFailure=yes"
-            - "-o"
-            - "ServerAliveInterval=30"
-            - "-o"
-            - "ServerAliveCountMax=3"
-            - "finops-proxy@89.110.67.219"
-
-          volumeMounts:
-            - name: proxy-known-hosts
-              mountPath: /etc/finops-ssh
-              readOnly: true
-
-          resources:
-            requests:
-              cpu: "20m"
-              memory: "32Mi"
-            limits:
-              cpu: "100m"
-              memory: "128Mi"
-
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            runAsNonRoot: true
-            runAsUser: 10002
-            runAsGroup: 10002
             capabilities:
               drop:
                 - ALL

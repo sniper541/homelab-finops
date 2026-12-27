@@ -34,7 +34,7 @@ spec:
             severity: critical
           annotations:
             summary: Бот FinOps не готов
-            description: Проверьте запуск бота и локальный SOCKS, статус ssh-proxy и доступность его сервера. Не выводите токены и не отключайте проверку ключа хоста.
+            description: Проверьте инъекцию Vault, готовность Worker и ответы getUpdates. Исключите второй poller. Не выводите токены и не отключайте проверку ключа хоста.
         - alert: FinOpsAPIUnavailable
           expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"})
           for: 2m

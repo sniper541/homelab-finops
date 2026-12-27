@@ -69,3 +69,5 @@ Web a1b7c8c проверен в Chrome после входа. История, п
 Vault Shamir 2.0.4 Raft unsealed. Девять приложений Healthy, бот Degraded. Авторизация ServiceAccount работает, finops/data/bot изначально отсутствовал. Старый клиент остановлен. Перед Worker включить обязательный Idempotency-Key на POST /bot/transactions. Существующая request_receipts в транзакции с записью, без миграции. 65 тестов в изоляции. Откат API только при остановленном боте.
 
 API ceabfb0 прошёл Backend CI, Security и rollout 15c1950. Два отказа 401 из временного Pod без ключа и с неверным ключом. 18 тестов бота в изоляции. Worker-клиент сначала собирается отдельно. CI не меняет старый манифест до поставки конфигурации Worker.
+
+Worker 94f3308 прошёл Bot CI и Security. Из Pod с ролью finops-bot получены два 401, getMe 200 с ожидаемым ID, webhook отсутствует, Keycloak выдал токен. Проверить реальный polling и Recreate после поставки.
