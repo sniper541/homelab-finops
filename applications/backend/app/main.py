@@ -26,6 +26,7 @@ from app.drafts import router as drafts_router
 from app.link import router as link_router
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
+from app.request_limits import RequestBodyLimit
 
 def reject_identity_override(request: Request):
     if "user_id" in request.query_params:
@@ -33,7 +34,6 @@ def reject_identity_override(request: Request):
 
 
 app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override)], lifespan=metrics_lifespan)
-app.add_middleware(HTTPMetrics)
 app.include_router(link_router)
 app.include_router(administration_router)
 app.include_router(controls_router)
@@ -64,6 +64,7 @@ cors_origins = [
     if origin.strip()
 ]
 
+app.add_middleware(RequestBodyLimit)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -71,6 +72,7 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+app.add_middleware(HTTPMetrics)
 
 class UserRegisterRequest(RequestModel):
     telegram_username: str | None = Field(default=None, max_length=64)
