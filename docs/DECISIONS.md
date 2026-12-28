@@ -44,3 +44,6 @@ AND c.request_id=r.request_id AND c.action='privacy.cancel');
 
 ### Агрегаты активности Owner-панели, этап 26
 Хранить только `users.last_activity_at` для успешной аутентификации web API клиента `finops-web`, обновляя не чаще раза в 5 минут. Bot и отключённые профили исключены. DAU/WAU/MAU — rolling окна 24 часа, 7 и 30 дней. Не хранить историю событий активности и не выводить метрики из финансовых операций.
+
+### Owner pin в Vault, этап 26
+Одобренный отпечаток хранится отдельно от кандидата в KV v2 finops/data/owner-approved. Kubernetes policy finops-api даёт только read этого точного пути, наряду с существующими DB и Kafka чтениями. API получает PAIR_SHA256 через Vault Agent в /vault/secrets/finops-owner.sha256, с правами 0400 и обязательной ошибкой при недоступности секрета. Кандидат не монтируется; клиентская роль finops-owner не заменяет проверки привязки и свежей MFA.

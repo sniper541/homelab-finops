@@ -43,6 +43,13 @@ spec:
           {{- end }}
         vault.hashicorp.com/agent-inject-perms-kafka.json: "0400"
         vault.hashicorp.com/error-on-missing-key-kafka.json: "true"
+        vault.hashicorp.com/agent-inject-secret-finops-owner.sha256: "finops/data/owner-approved"
+        vault.hashicorp.com/agent-inject-template-finops-owner.sha256: |
+          {{- with secret "finops/data/owner-approved" -}}
+          {{ .Data.data.PAIR_SHA256 }}
+          {{- end }}
+        vault.hashicorp.com/agent-inject-perms-finops-owner.sha256: "0400"
+        vault.hashicorp.com/error-on-missing-key-finops-owner.sha256: "true"
 
     spec:
       serviceAccountName: finops-api
