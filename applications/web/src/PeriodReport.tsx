@@ -11,7 +11,7 @@ type Total = {
   currency:string|null; count:number; income:string; expense:string; net:string;
   previous?:{start:string;end:string;expense:string;change:string}|null;
   daily?:string|null; forecast?:string|null; largest_expense?:string;
-  groups?:{name:string;type:"income"|"expense";amount:string}[];
+  groups?:{id?:number;name:string;type:"income"|"expense";amount:string}[];
   points?:Point[];step?:"month"|"day"|"year";
 };
 type Report = {start:string|null; end:string|null; timezone:string; totals:Total[]};
@@ -25,7 +25,9 @@ export function reportPath(period:Period, date:string, through="") {
 
 const day=(date:string)=>date.split("-").reverse().join(".");
 
-function Insights({row}:{row:Total}) {
+export type Selection = {category_id:number; name:string; kind:string; currency:string; start?:string; end?:string};
+type Drill = (choice:Selection)=>void;
+function Insights({row,data,open}:{row:Total;data:Report;open?:Drill}) {
   const [kind,setKind]=useState<"income"|"expense">("expense");
   const [chosen,pick]=useState<number>();
   const money=(n:string)=>moneyText(n,row.currency??"").trim();
@@ -85,7 +87,10 @@ function Insights({row}:{row:Total}) {
         </div>
         {!groups.length && <p>Нет операций этого типа.</p>}
         {groups.map(g=><div key={g.name} className="flow-category">
-          <div><span>{g.name}</span><b>{money(g.amount)}</b></div>
+          <div>{g.id && open ? <button type="button" className="category-link" onClick={()=>open({
+            category_id:g.id!,kind:g.type,name:g.name,currency:row.currency??"legacy",
+            start:data.start??undefined,end:data.end??undefined
+          })}>{g.name}</button>:<span>{g.name}</span>}<b>{money(g.amount)}</b></div>
           <meter aria-label={g.name} min="0" max={Number(row[kind])||1} value={Number(g.amount)}/>
         </div>)}
       </div>
@@ -99,15 +104,15 @@ function Insights({row}:{row:Total}) {
   </>;
 }
 
-export function Results({data}:{data:Report}) {
+export function Results({data,open}:{data:Report;open?:Drill}) {
   return <>
     <p>{data.start?day(data.start):"Всё время"}{data.end && data.start!==data.end && " — "+day(data.end)} · {data.timezone}</p>
     {!data.totals.length && <p>За этот период операций нет.</p>}
-    {data.totals.map(row=><Insights key={row.currency??"legacy"} row={row}/>)}
+    {data.totals.map(row=><Insights key={row.currency??"legacy"} row={row} data={data} open={open}/>)}
   </>;
 }
 
-export default function PeriodReport({refresh}:{refresh:object}) {
+export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}) {
   const [period,choose]=useState<Period>("month");
   const [on,setOn]=useState("");
   const [through,setThrough]=useState("");
@@ -147,7 +152,7 @@ export default function PeriodReport({refresh}:{refresh:object}) {
     </div>
     <div aria-live="polite">
       {invalid?<p>Укажите начало и конец периода по порядку.</p>:failed?<p role="alert">Не удалось загрузить отчёт. <button className="ghost-button"
-        onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data}/>:<p>Загружаем отчёт…</p>}
+        onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data} open={open}/>:<p>Загружаем отчёт…</p>}
     </div>
     <small>Без переводов и корзины. Валюты разделены. Среднее по календарным дням, включая сегодняшний день для текущего периода. Прогноз по текущему темпу расходов.</small>
   </section>

@@ -29,6 +29,11 @@ async def test_local_report(client, users, issue_token):
     res=await client.get(path,headers=a)
     assert "no-store" in res.headers["cache-control"]
     report=res.json()
+    for code,expected in (("USD",1),("legacy",2),("RUB",1),("EUR",0)):
+        query=dict(currency=code,category_id=cat,start="2024-03-10",end="2024-03-10")
+        results=await client.post("/transactions/search",headers=a,json=query)
+        assert results.status_code==200 and len(results.json())==expected
+        assert (await client.post("/transactions/search",headers=b,json=query)).json()==[]
     assert report["timezone"]=="America/New_York"
     assert report["start"]==report["end"]=="2024-03-10"
     assert [(r["currency"],r["count"],r["net"]) for r in report["totals"]]==[
@@ -87,7 +92,7 @@ async def test_insights(client,users,issue_token):
     row=report["totals"][0]
     assert row["count"]==121 and row["daily"]=="6.00" and row["expense"]=="174.00"
     assert row["largest_expense"]=="24.00" and row["forecast"] is None
-    assert row["groups"]==[dict(name="Food",amount="174.00",type="expense")]
+    assert row["groups"]==[dict(id=cat,name="Food",amount="174.00",type="expense")]
     assert row["previous"]["expense"]=="12.40" and row["previous"]["change"]=="161.60"
     assert [r["expense"] for r in row["points"]]==["150.00","24.00"]
     assert (await client.get(path,headers=b)).json()["totals"]==[]

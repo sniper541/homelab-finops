@@ -270,6 +270,7 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
 
 
 class HistoryFilter(RequestModel):
+    currency: str | None = Field(default=None, pattern=r"^([A-Z]{3}|legacy)$")
     tag: str | None = Field(default=None, max_length=64)
     order: Literal["recent", "oldest", "largest", "smallest"] = "recent"
     limit: int = 100
@@ -326,7 +327,7 @@ def history(
     tag: str | None = None,
     order: str = "recent",
     kind: Literal["income", "expense"] | None = None,
-    wallet_id=None, category_id=None, start=None, end=None,
+    wallet_id=None, category_id=None, start=None, end=None, currency=None,
 ):
     if (start is None) != (end is None) or (start and (start>end or start.year<1900 or end.year>9998)):
         raise HTTPException(422, "Invalid history range")
@@ -351,6 +352,7 @@ def history(
             LEFT JOIN wallets w ON w.user_id=t.user_id AND w.id=t.wallet_id
             JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
             WHERE t.user_id = %s AND (t.deleted_at IS NOT NULL) = %s
+              AND (%s::text IS NULL OR t.currency=%s OR (%s::text='legacy' AND t.currency IS NULL))
               AND (%s::bigint IS NULL OR t.wallet_id=%s)
               AND (%s::bigint IS NULL OR t.category_id=%s)
               AND (%s::date IS NULL OR (t.occurred_at >= (%s::date::timestamp AT TIME ZONE prefs.zone)
@@ -371,7 +373,7 @@ def history(
                      CASE WHEN %s='recent' THEN t.deleted_at END DESC,
                      t.occurred_at DESC, t.id DESC
             LIMIT %s OFFSET %s
-        """, (current_user["id"], current_user["id"], deleted, wallet_id, wallet_id, category_id,
+        """, (current_user["id"], current_user["id"], deleted, currency, currency, currency, wallet_id, wallet_id, category_id,
               category_id, start, start, end, kind, kind, term, term, term, term, tag, tag, order, order, order, order, limit, offset)).fetchall()
 
     return [

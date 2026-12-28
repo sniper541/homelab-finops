@@ -13,6 +13,8 @@ export type Category = {
 };
 
 export type Transaction = {
+  local_time?:string;
+  wallet_name?:string|null;
   tags?:string[];
   wallet_id?: number | null;
   source?: string;

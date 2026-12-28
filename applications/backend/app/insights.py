@@ -21,7 +21,7 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
         step = "month"
     rows = db.execute("""
         WITH ledger AS (
-            SELECT t.currency, t.amount, c.type, c.name,
+            SELECT t.currency, t.amount, c.type, c.name, c.id AS category_id,
                    (t.occurred_at AT TIME ZONE %(zone)s)::date AS local_day,
                    t.occurred_at >= %(lower)s::timestamptz AS active
             FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
@@ -34,7 +34,7 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
                    grouping(type,name,date_trunc(%(step)s,local_day::timestamp)) AS level,
                    sum(amount) AS total, max(amount) AS largest, min(local_day) AS first_day,
                    coalesce(sum(amount) FILTER(WHERE local_day<=%(today)s),0) AS elapsed,
-                   count(*) AS n
+                   count(*) AS n, min(category_id) AS cid
             FROM ledger
             GROUP BY currency,active,GROUPING SETS (
                 (type),(type,name),(type,date_trunc(%(step)s,local_day::timestamp))
@@ -44,12 +44,12 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
                                          ORDER BY bucket DESC,total DESC,name) AS pos
             FROM grouped
         )
-        SELECT currency,active,type,name,bucket,level,total,largest,first_day,elapsed,n
+        SELECT currency,active,type,name,bucket,level,total,largest,first_day,elapsed,n,cid
         FROM ranks WHERE level=3 OR (active AND ((level=1 AND pos<=5) OR (level=2 AND pos<=36)))
         ORDER BY currency NULLS LAST,level,total DESC,name
     """,dict(uid=uid,zone=zone,lower=lower,upper=upper,prior=prior,step=step,today=today)).fetchall()
     result = {}
-    for currency,active,kind,name,bucket,level,total,largest,first,elapsed,n in rows:
+    for currency,active,kind,name,bucket,level,total,largest,first,elapsed,n,cid in rows:
         item = result.setdefault(currency,dict(income=Decimal(0),expense=Decimal(0),count=0,
             elapsed=Decimal(0),previous_income=Decimal(0),previous_expense=Decimal(0),
             previous_count=0,largest_expense=Decimal(0),first=None,groups=[],points={}))
@@ -64,7 +64,7 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
                 item["largest_expense"] = largest
                 item["elapsed"] = elapsed
         elif level==1:
-            item["groups"].append(dict(name=name,type=kind,amount=money(total)))
+            item["groups"].append(dict(id=cid,name=name,type=kind,amount=money(total)))
         elif level==2:
             point = item["points"].setdefault(bucket,dict(date=bucket,income="0.00",expense="0.00"))
             point[kind] = money(total)

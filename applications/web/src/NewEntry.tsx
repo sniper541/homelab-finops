@@ -93,7 +93,7 @@ export default function NewEntry({accounts,categories,loading,send,onSaved,draft
   }
 
   return <>
-    {!draft && usable.length>0 && <button className="primary-button" disabled={loading} onClick={()=>{
+    {!draft && usable.length>0 && <button id="new-entry" className="primary-button" disabled={loading} onClick={()=>{
       dialog.current?.querySelector("form")?.reset();
       setError("");choose("expense");setWhen(localTime(new Date()));
       dialog.current?.showModal();

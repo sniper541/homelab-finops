@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import {
   ArrowRight,
   BarChart3,
+  Plus,
   Bot,
   CalendarDays,
   Check,
@@ -21,7 +22,7 @@ import AccountLink from "./AccountLink";
 import { getDashboardData, MissingProfile, type Holding } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
 import Wallets, { moneyText } from "./Wallets";
-import PeriodReport from "./PeriodReport";
+import PeriodReport, {type Selection} from "./PeriodReport";
 import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
 import ProfileSettings from "./ProfileSettings";
@@ -64,6 +65,7 @@ function Dashboard({
   onLogout: () => void;
   onRefresh: () => void;
 }) {
+  const [selection,openHistory]=useState<Selection>();
   const accountCount = dashboard.holdings.reduce((n,h)=>n+h.accounts,0);
   const operationCount = dashboard.transactions.length;
   const activeCategories = useMemo(
@@ -118,6 +120,17 @@ function Dashboard({
         </div>
       </aside>
 
+      <nav className="bottom-nav" aria-label="Быстрые действия">
+        <a href="#dashboard"><LayoutDashboard/>Обзор</a>
+        <a href="#reports"><BarChart3/>Отчёт</a>
+        <button type="button" onClick={()=>{
+          const entry=document.getElementById("new-entry") as HTMLButtonElement|null;
+          if(entry && !entry.disabled)entry.click();
+          else document.getElementById("wallets")?.scrollIntoView();
+        }}><Plus/>Добавить</button>
+        <a href="#history"><Clock3/>История</a>
+        <a href="#wallets"><Wallet/>Счета</a>
+      </nav>
       <section className="content" id="dashboard">
         <header className="topbar">
           <div>
@@ -149,14 +162,14 @@ function Dashboard({
           <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true"/>Счета · {accountCount}</a>
         </section>
 
-        <PeriodReport refresh={dashboard} />
+        <PeriodReport refresh={dashboard} open={openHistory} />
         <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
         <CategoryLibrary items={dashboard.categories} onRefresh={onRefresh}/>
         <CsvImport onRefresh={onRefresh}/>
         <Planning categories={dashboard.categories} refresh={dashboard} onRefresh={onRefresh}/>
         <section className="dashboard-grid">
 
-          <HistoryPanel categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
+          <HistoryPanel selection={selection} categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
 
           <section className="panel">
             <div className="panel__header">

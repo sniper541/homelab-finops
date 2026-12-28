@@ -7,7 +7,9 @@ import type { Category, Transaction } from "./domain";
 import { moneyText, ledgerRequest } from "./Wallets";
 import "./history.css";
 
-type Filter = { deleted: boolean; offset: number; kind: string; search: string; tag?:string; order?:string };
+import type {Selection} from "./PeriodReport";
+
+type Filter = {category_id?:number; currency?:string; start?:string; end?:string; deleted: boolean; offset: number; kind: string; search: string; tag?:string; order?:string };
 const initial = { deleted: false, offset: 0, kind: "", search: "" };
 const pageSize = 8;
 const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -36,7 +38,8 @@ export function changeHistory(item: Transaction, deleted: boolean) {
   return post("/transactions/" + item.id + (deleted ? "/restore" : "/trash") + "?version=" + item.version);
 }
 
-export default function HistoryPanel({transactions, onRefresh, refreshing, categories=[]}: {
+export default function HistoryPanel({transactions, onRefresh, refreshing, categories=[], selection}: {
+  selection?:Selection;
   categories?:Category[];
   transactions: Transaction[]; onRefresh: () => void; refreshing: boolean
 }) {
@@ -68,6 +71,13 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
   const deleted = !!filter?.deleted;
   const visible = filter ? rows : transactions;
   const busy = pending || saving || refreshing;
+
+  useEffect(()=>{
+    if(!selection)return;
+    const {name,...criteria}=selection;
+    select({...initial,...criteria});
+    document.getElementById("history")?.focus();
+  },[selection]);
 
   function select(next: Filter | null) {
     setConfirm(null);
@@ -114,7 +124,7 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
     }
   }
 
-  return <section className="panel panel--wide history-panel" id="history">
+  return <section className="panel panel--wide history-panel" id="history" tabIndex={-1}>
     {editor && <div className="ledger">
       <NewEntry draft={editor.draft} accounts={editor.accounts} categories={categories}
         loading={false} onDismiss={()=>setEditor(undefined)} onSaved={()=>{
@@ -141,11 +151,16 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
         <Trash2 aria-hidden="true"/>Корзина
       </button>
     </div>
-    {filter && <form className="history-tools" key={String(deleted)} onSubmit={event => {
+    {filter?.category_id && selection && <div className="history-tools">
+      <strong>{selection.name} · {selection.currency==="legacy"?"Без валюты":selection.currency}</strong>
+      <span>{selection.start?selection.start+" — "+selection.end:"Всё время"}</span>
+      <button className="ghost-button" disabled={saving} onClick={()=>select({...initial})}>Сбросить фильтры</button>
+    </div>}
+    {filter && <form className="history-tools" key={String(deleted)+"-"+filter.category_id+"-"+filter.currency+"-"+filter.start} onSubmit={event => {
       event.preventDefault();
       if (saving) return;
       const data = new FormData(event.currentTarget);
-      select({ deleted, offset:0, search:String(data.get("search")).trim(), kind:String(data.get("kind")), tag:String(data.get("tag")).trim()||undefined, order:String(data.get("order")) });
+      select({ ...filter, deleted, offset:0, search:String(data.get("search")).trim(), kind:String(data.get("kind")), tag:String(data.get("tag")).trim()||undefined, order:String(data.get("order")) });
     }}>
       <input type="search" name="search" aria-label="Категория, тег или комментарий" autoComplete="off"
         placeholder="Категория, тег или комментарий" maxLength={100} defaultValue={filter.search}/>
@@ -169,12 +184,12 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
     </p>}
     {visible.slice(0,pageSize).map(item => {
       const income = item.category.type === "income";
-      const amount = moneyText(item.amount_text ?? item.amount.toFixed(2), item.currency ?? "₽");
+      const amount = moneyText(item.amount_text ?? item.amount.toFixed(2), item.currency===null?"без валюты":item.currency??"₽");
       return <article className="history-item" key={item.id}>
         <div><strong>{item.description || item.category.name}</strong>
-          <small>{item.category.name} · {formatDate(item.occurred_at)}</small>
-          <small>№ {item.id}{item.source==="web"?" · Web":""}
-            {item.wallet_id ? " · Счёт № "+item.wallet_id : " · Без счёта"}</small>
+          <small>{item.category.name} · {item.local_time??formatDate(item.occurred_at)}</small>
+          <small>№ {item.id}{item.source==="web"?" · Web":item.source==="telegram"?" · Telegram":""}
+            {item.wallet_id ? " · "+(item.wallet_name??("Счёт № "+item.wallet_id)) : " · Без счёта"}</small>
           {!!item.tags?.length && <div className="entry-tags">{item.tags.map(tag=><span key={tag}>#{tag}</span>)}</div>}
         </div>
         <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
