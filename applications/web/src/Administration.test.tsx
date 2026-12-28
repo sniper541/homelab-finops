@@ -13,7 +13,7 @@ it("hides admin actions and does not render a pair by default",()=>{
 });
 
 it("distinguishes enabled profiles from recent sign-ins and displays no ledger",()=>{
-  const data={users:5,enabled:4,new_7d:1,transactions:17,registrations_utc:[{day:"2026-01-03",count:1}],name:"Private"};
+  const data={users:5,enabled:4,new_7d:1,transactions:17,dau:3,wau:4,mau:5,registrations_utc:[{day:"2026-01-03",count:1}],name:"Private"};
   const html=renderToStaticMarkup(<Counters data={data}/>);
   expect(html).toContain("Включённые профили");
   expect(html).toContain("2026-01-03");

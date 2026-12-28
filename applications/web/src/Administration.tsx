@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {keycloak} from "./auth";
 import {ledgerRequest} from "./Wallets";
 
-type Counts={users:number;enabled:number;new_7d:number;transactions:number;
+type Counts={users:number;enabled:number;new_7d:number;transactions:number;dau:number;wau:number;mau:number;
   registrations_utc:{day:string;count:number}[]};
 type AuditItem={event_id:number;actor_id:number|null;action:string;occurred_at:string;result:string};
 type AuditPage={items:AuditItem[];limit:number;before_id:number|null;next_before_id:number|null;has_more:boolean};
@@ -15,6 +15,9 @@ export function Counters({data}:{data:Counts}) {
       <dt>Включённые профили</dt><dd>{data.enabled}</dd>
       <dt>Новые за 7 дней</dt><dd>{data.new_7d}</dd>
       <dt>Операции вне корзины</dt><dd>{data.transactions}</dd>
+      <dt>Активные за 24 часа</dt><dd>{data.dau}</dd>
+      <dt>Активные за 7 дней</dt><dd>{data.wau}</dd>
+      <dt>Активные за 30 дней</dt><dd>{data.mau}</dd>
     </dl>
     <h4>Дни с регистрациями за 30 дней · UTC</h4>
     {data.registrations_utc.map(r=><p key={r.day}>{r.day} · {r.count}</p>)}

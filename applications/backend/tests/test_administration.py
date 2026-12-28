@@ -32,8 +32,10 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
     assert (await client.get(url+"?user_id=1",headers=owner)).status_code==422
     result=await client.get(url,headers=owner)
     assert result.status_code==200 and "no-store" in result.headers["cache-control"]
-    assert set(result.json())=={"users","enabled","transactions","new_7d","registrations_utc"}
+    assert set(result.json())=={"users","enabled","transactions","new_7d","dau","wau","mau","registrations_utc"}
     assert result.json()["users"]>=2
+    assert result.json()["dau"] >= 1
+    assert result.json()["mau"] >= result.json()["wau"] >= result.json()["dau"]
     with get_connection() as db:
         db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
                       VALUES (%s,'test.audit',%s,'allowed'),(%s,'test.audit',%s,'allowed')""",
@@ -59,6 +61,28 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
         db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s",(users[0]["id"],))
     assert (await client.get(url,headers=owner)).status_code==403
     assert (await client.get("/admin/pair",headers=owner)).status_code==403
+
+
+@pytest.mark.anyio
+async def test_activity_is_web_only_and_throttled(client,users,issue_token):
+    def headers(azp="finops-web"):
+        return {"Authorization":"Bearer "+issue_token(users[0]["sub"],azp=azp)}
+    with get_connection() as db:
+        db.execute("UPDATE users SET last_activity_at=NULL WHERE id=%s",(users[0]["id"],))
+    assert (await client.get("/admin/pair",headers=headers())).status_code==200
+    with get_connection() as db:
+        recent=db.execute("SELECT last_activity_at FROM users WHERE id=%s",(users[0]["id"],)).fetchone()[0]
+        assert recent is not None
+        db.execute("UPDATE users SET last_activity_at=now()-interval '1 minute' WHERE id=%s",(users[0]["id"],))
+        before=db.execute("SELECT last_activity_at FROM users WHERE id=%s",(users[0]["id"],)).fetchone()[0]
+    assert (await client.get("/admin/pair",headers=headers())).status_code==200
+    with get_connection() as db:
+        after=db.execute("SELECT last_activity_at FROM users WHERE id=%s",(users[0]["id"],)).fetchone()[0]
+        db.execute("UPDATE users SET last_activity_at=NULL WHERE id=%s",(users[0]["id"],))
+    assert after==before
+    assert (await client.get("/admin/pair",headers=headers("finops-bot"))).status_code==403
+    with get_connection() as db:
+        assert db.execute("SELECT last_activity_at FROM users WHERE id=%s",(users[0]["id"],)).fetchone()[0] is None
 
 
 @pytest.mark.anyio

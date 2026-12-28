@@ -66,10 +66,13 @@ def summary(response: Response, claims=Depends(verify_access_token), user=Depend
                          (user["id"],claims["sub"],user["telegram_id"])).fetchone()
         if not row:
             raise deny
-        total, enabled, recent, entries = db.execute("""
+        total, enabled, recent, entries, dau, wau, mau = db.execute("""
             SELECT count(*),count(*) FILTER(WHERE is_active),
                    count(*) FILTER(WHERE created_at >= now()-interval '7 days'),
-                   (SELECT count(*) FROM transactions WHERE deleted_at IS NULL)
+                   (SELECT count(*) FROM transactions WHERE deleted_at IS NULL),
+                   count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '1 day'),
+                   count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '7 days'),
+                   count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '30 days')
             FROM users""").fetchone()
         days = db.execute("""
             SELECT (created_at AT TIME ZONE 'UTC')::date AS day,count(*)
@@ -78,6 +81,7 @@ def summary(response: Response, claims=Depends(verify_access_token), user=Depend
         db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
                       VALUES (%s,'admin.summary',%s,'allowed')""",(user["id"],uuid4()))
     return dict(users=total, enabled=enabled, new_7d=recent, transactions=entries,
+                dau=dau, wau=wau, mau=mau,
                 registrations_utc=[dict(day=day,count=n) for day,n in days])
 
 @router.get("/audit")

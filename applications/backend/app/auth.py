@@ -149,6 +149,12 @@ def get_current_user(
                 (sub,),
             )
             row = cur.fetchone()
+            if row is not None and token_payload.get("azp") == "finops-web":
+                cur.execute("""UPDATE users SET last_activity_at=clock_timestamp()
+                              WHERE id=%s AND is_active=TRUE
+                                AND (last_activity_at IS NULL OR
+                                     last_activity_at < clock_timestamp()-interval '5 minutes')""",
+                            (row[0],))
 
     if row is None:
         raise HTTPException(
