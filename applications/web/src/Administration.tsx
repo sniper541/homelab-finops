@@ -4,6 +4,8 @@ import {ledgerRequest} from "./Wallets";
 
 type Counts={users:number;enabled:number;new_7d:number;transactions:number;
   registrations_utc:{day:string;count:number}[]};
+type AuditItem={event_id:number;actor_id:number|null;action:string;occurred_at:string;result:string};
+type AuditPage={items:AuditItem[];limit:number;before_id:number|null;next_before_id:number|null;has_more:boolean};
 
 export function Counters({data}:{data:Counts}) {
   return <section aria-label="Статистика FinOps">
@@ -22,48 +24,63 @@ export function Counters({data}:{data:Counts}) {
 export default function Administration(){
   const [code,show]=useState("");
   const [counts,setCounts]=useState<Counts>();
+  const [audit,setAudit]=useState<AuditPage>();
   const [failed,fail]=useState(false);
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
-    if(!code&&!counts&&verified===undefined)return;
-    const hide=()=>{show("");setCounts(undefined);verify(undefined)};
+    if(!code&&!counts&&!audit&&verified===undefined)return;
+    const hide=()=>{show("");setCounts(undefined);setAudit(undefined);verify(undefined)};
     const timer=setTimeout(hide,120000);
     window.addEventListener("pagehide",hide);
     return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",hide)};
-  },[code,counts,verified]);
-  async function request(target:"pair"|"summary"|"session-check"){
+  },[code,counts,audit,verified]);
+  async function request(target:"pair"|"summary"|"audit"|"session-check",beforeId?:number){
     const controller=new AbortController();
     pending.current=controller;
     wait(true);fail(false);verify(undefined);
     try {
-      const result=await ledgerRequest("/admin/"+target,{signal:controller.signal});
+      const path="/admin/"+target+(target==="audit"?`?limit=50${beforeId?`&before_id=${beforeId}`:""}`:"");
+      const result=await ledgerRequest(path,{signal:controller.signal});
       if(controller.signal.aborted)return;
       if(target==="session-check")verify(result.recent_mfa===true);
       else if(target==="summary")setCounts(result);
+      else if(target==="audit")setAudit(result);
       else if(typeof result.code==="string" && /^[0-9a-f]{64}$/.test(result.code))show(result.code);
       else fail(true);
     } catch { if(!controller.signal.aborted)fail(true) }
     finally { if(!controller.signal.aborted)wait(false) }
   }
   return <details onToggle={e=>{
-    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);verify(undefined);fail(false)}
+    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);verify(undefined);fail(false)}
   }}>
     <summary>Проверка привязки</summary>
     <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
-    {code||counts?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined)}}>Скрыть</button>:<>
+    {code||counts||audit?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified
         ?"На момент проверки подтверждены пароль и одноразовый код. Права доступа проверяются отдельно."
         :"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."}</p>}
-      {keycloak.hasResourceRole?.("finops-owner","finops-api") && <button type="button" className="ghost-button"
-        disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button>}
+      {keycloak.hasResourceRole?.("finops-owner","finops-api") && <><button type="button" className="ghost-button"
+        disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button><button type="button" className="ghost-button"
+        disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button></>}
     </>}
     {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
     {counts && <Counters data={counts}/>}
+    {audit && <section aria-label="Журнал аудита">
+      <h3>Журнал аудита</h3>
+      <p>Показаны только тип события, результат и внутренний номер профиля. Идентификаторы запросов и финансовые данные не выводятся.</p>
+      {audit.items.length===0 ? <p>Записей пока нет.</p> : audit.items.map(item=><p key={item.event_id}>
+        {new Date(item.occurred_at).toISOString()} · {item.action} · {item.result} · профиль {item.actor_id ?? "система"}
+      </p>)}
+      <button type="button" className="ghost-button" disabled={busy||audit.before_id===null}
+        onClick={()=>request("audit")}>Сначала</button>
+      <button type="button" className="ghost-button" disabled={busy||!audit.has_more||audit.next_before_id===null}
+        onClick={()=>audit.next_before_id!==null&&request("audit",audit.next_before_id)}>Дальше</button>
+    </section>}
     {failed && <p role="alert">Доступ не подтверждён. Проверьте привязку Telegram и сеанс входа.</p>}
   </details>;
 }

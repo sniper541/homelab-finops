@@ -1,5 +1,6 @@
 import time
 import pytest
+from uuid import uuid4
 from app import administration as admin
 from app.database import get_connection
 
@@ -34,6 +35,25 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
     assert set(result.json())=={"users","enabled","transactions","new_7d","registrations_utc"}
     assert result.json()["users"]>=2
     with get_connection() as db:
+        db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
+                      VALUES (%s,'test.audit',%s,'allowed'),(%s,'test.audit',%s,'allowed')""",
+                   (users[0]["id"],uuid4(),users[0]["id"],uuid4()))
+    audit = await client.get("/admin/audit?limit=1", headers=owner)
+    assert audit.status_code == 200 and "no-store" in audit.headers["cache-control"]
+    assert set(audit.json()) == {"items", "limit", "before_id", "next_before_id", "has_more"}
+    assert audit.json()["limit"] == 1 and len(audit.json()["items"]) == 1
+    assert audit.json()["has_more"] is True and audit.json()["next_before_id"] is not None
+    event = audit.json()["items"][0]
+    assert set(event) == {"event_id", "actor_id", "action", "occurred_at", "result"}
+    assert event["action"] == "test.audit" and event["actor_id"] == users[0]["id"]
+    assert "request_id" not in audit.text
+    next_page = await client.get(f"/admin/audit?limit=1&before_id={audit.json()['next_before_id']}", headers=owner)
+    assert next_page.status_code == 200 and next_page.json()["items"][0]["event_id"] < event["event_id"]
+    assert next_page.json()["items"][0]["action"] == "test.audit"
+    assert (await client.get("/admin/audit?limit=101", headers=owner)).status_code == 422
+    assert (await client.get("/admin/audit?before_id=0", headers=owner)).status_code == 422
+    assert (await client.get("/admin/audit", headers=session(role="finops-admin"))).status_code == 403
+    with get_connection() as db:
         assert db.execute("""SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.summary'
                              AND result='allowed'""",(users[0]["id"],)).fetchone()[0]==1
         db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s",(users[0]["id"],))
@@ -58,3 +78,4 @@ async def test_mfa_preflight_grants_no_access(client,users,issue_token):
     result=await client.get(url,headers=session())
     assert result.json()=={"recent_mfa":True} and "no-store" in result.headers["cache-control"]
     assert (await client.get("/admin/summary",headers=session())).status_code==403
+    assert (await client.get("/admin/audit",headers=session())).status_code==403

@@ -5,7 +5,7 @@ from pathlib import Path
 from time import time
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verify_access_token
 from app.database import get_connection
@@ -34,7 +34,7 @@ def session_check(response: Response, claims=Depends(verify_access_token), user=
     return {"recent_mfa": recent_mfa(claims)}
 
 
-def may_read_summary(claims, user):
+def may_read_owner_admin(claims, user):
     if (claims.get("azp") != "finops-web" or claims.get("sub") != str(user["keycloak_sub"])
             or not user["telegram_id"] or "act" in claims):
         return False
@@ -55,7 +55,7 @@ def may_read_summary(claims, user):
 @router.get("/summary")
 def summary(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
     deny = HTTPException(403,"Access denied",headers={"Cache-Control":"private, no-store"})
-    if not may_read_summary(claims,user):
+    if not may_read_owner_admin(claims,user):
         raise deny
     response.headers["Cache-Control"] = "private, no-store"
     with get_connection() as db:
@@ -79,6 +79,35 @@ def summary(response: Response, claims=Depends(verify_access_token), user=Depend
                       VALUES (%s,'admin.summary',%s,'allowed')""",(user["id"],uuid4()))
     return dict(users=total, enabled=enabled, new_7d=recent, transactions=entries,
                 registrations_utc=[dict(day=day,count=n) for day,n in days])
+
+@router.get("/audit")
+def audit_log(response: Response, limit: int = Query(default=50, ge=1, le=100),
+              before_id: int | None = Query(default=None, ge=1),
+              claims=Depends(verify_access_token), user=Depends(get_current_user)):
+    deny = HTTPException(403, "Access denied", headers={"Cache-Control": "private, no-store"})
+    if not may_read_owner_admin(claims, user):
+        raise deny
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_connection() as db:
+        db.execute("SET LOCAL statement_timeout = '3s'")
+        row = db.execute("""SELECT id FROM users WHERE id=%s AND keycloak_sub=%s
+                            AND telegram_id=%s AND is_active FOR SHARE""",
+                         (user["id"], claims["sub"], user["telegram_id"])).fetchone()
+        if not row:
+            raise deny
+        events = db.execute("""SELECT id, actor_id, action, occurred_at, result
+                               FROM audit_events WHERE (%s::bigint IS NULL OR id < %s::bigint)
+                               ORDER BY id DESC LIMIT %s""",
+                            (before_id, before_id, limit + 1)).fetchall()
+        has_more = len(events) > limit
+        events = events[:limit]
+        db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
+                      VALUES (%s,'admin.audit',%s,'allowed')""", (user["id"], uuid4()))
+    return {"items": [dict(event_id=e[0], actor_id=e[1], action=e[2],
+                           occurred_at=e[3], result=e[4]) for e in events],
+            "limit": limit, "before_id": before_id,
+            "next_before_id": events[-1][0] if has_more and events else None,
+            "has_more": has_more}
 
 @router.get("/pair")
 def pair(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):

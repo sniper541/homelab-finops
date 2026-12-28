@@ -49,3 +49,13 @@
 VM на NVMe, 16 ГиБ, 4 vCPU. Подтверждена инъекция Vault. На 19:42 UTC бот Degraded из-за таймаута внешнего SSH-прокси. Кабинет доступен. Для новых Web-операций использовать POST /entries и UUID Idempotency-Key. До разделения сводки по валютам разрешены только RUB. Не откатывать API ниже a4981dc из-за корзины.
 
 27.12.2026. Для Telegram актуален applications/bot/README.md. Внешний Worker, один poller. Не возвращать SSH. Основной Vault vault-shamir-0, 2.0.4. Старые transit-инструкции не применять. Не трогать unseal, recovery и сохранённый диск.
+
+## Session context and token efficiency
+
+- At session start, read this file and `docs/PROJECT_STATUS.md`; identify the first unfinished ROADMAP stage and read its requirements. Check Git status and relevant recent commits. Inspect DECISIONS and KNOWN_ISSUES only where relevant, then verify only the components needed for the task.
+- Use the configured remote MCP **`serena-finops`** for semantic navigation when available. Do not substitute the local Serena project. If it returns `Transport closed`, continue with targeted SSH commands.
+- For supported Linux commands, prepend `export PATH="$HOME/.local/bin:$PATH"` and use `$HOME/.local/bin/rtk`. Use `rg` for narrow text searches. Use Context7 only when current external library documentation is needed. Keep useful errors visible.
+- Prefer targeted reads and searches. Do not rescan the repository or reread unchanged files without a reason. Exclude dependencies, generated output, caches and build artifacts; bound log and command output without suppressing failures.
+- Keep `docs/PROJECT_STATUS.md` as the concise continuation point: current stage, completed work, remaining tasks, next concrete task, latest checks and blockers. Do not create a duplicate state file or repeat ROADMAP, DECISIONS or KNOWN_ISSUES. Archive substantial historical detail rather than growing the status indefinitely.
+- Update project memory after significant changes and when stopping. Update ROADMAP only when stage status changes, DECISIONS for architecture choices, and KNOWN_ISSUES when an issue is found or resolved.
+- Preserve the approved architecture and security boundaries. Continue authorized work autonomously, but do not cross a real approval boundary or start a later ROADMAP stage before its prerequisites are complete.

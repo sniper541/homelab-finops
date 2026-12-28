@@ -8,6 +8,7 @@ it("hides admin actions and does not render a pair by default",()=>{
   expect(html).toContain("Показать код пары");
   expect(html).toContain("Проверить текущий вход");
   expect(html).not.toContain("Открыть сводку");
+  expect(html).not.toContain("Открыть журнал аудита");
   expect(html).not.toContain("<code");
 });
 
