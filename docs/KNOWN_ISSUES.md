@@ -49,3 +49,6 @@ Telegram. Для ввода доступны первые 200 активных �
 
 ### Этап 26 · DAU/WAU/MAU
 Ветка `codex/stage26-admin-audit` добавляет одно последнее время web-активности, без исторического журнала. Пока не опубликовано, метрики недоступны в рабочем приложении; после rollout окна на 7 и 30 дней заполнятся постепенно. Исторический backfill невозможен и не планируется.
+
+### 28.12.2026 · этап 26 · миграции не применяются при rollout
+Коммиты `a45d089`/`57b6160` развернули API/Web, но Alembic не запускается в Dockerfile или Deployment. Production metadata подтверждает отсутствие `users.last_activity_at` и runtime SELECT на audit columns. Runtime role не имеет DDL; роль `finops_migrator` отсутствует. Authenticated API dependencies нового образа могут ошибаться из-за отсутствующей колонки. Применить `a62401ed9b42` и `a62501ed9b42` отдельно authorized migration identity после подтверждения/использования проверенной копии. Не менять alembic_version вручную.

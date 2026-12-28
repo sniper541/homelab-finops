@@ -5,21 +5,21 @@
 ## Текущая точка
 
 - **Первый незавершённый этап:** 26, административная панель и безопасное назначение Owner. Следующий этап не начинать до выполнения критериев ROADMAP.
-- Последний выпущенный GitOps SHA: `e3ba36f` (API `a5873cd`). Рабочая ветка `codex/stage26-admin-audit` содержит `a45d089` (Owner-only audit log) и `57b6160` (rolling activity metrics); владелец разрешил push и штатный GitOps, rollout ещё не начат.
+- Последняя GitOps ревизия: `206b715` (автообновление image tags для коммита `0d0e234`). Backend/Web CI, Security, Telegram integration успешны; `finops-api`, `finops-web`, `finops-bot` Synced/Healthy. Новый API/Web образ развернут.
 - Audit log требует Owner, свежую MFA и подтверждённую пару; ответ ограничен event ID, actor ID, действием, временем и результатом. Миграция `a62401ed9b42` разрешает чтение только этих колонок.
 - DAU/WAU/MAU считаются для активных web-профилей по времени последней принятой аутентификации клиента `finops-web` в rolling окнах 24 часа, 7 и 30 дней. Timestamp обновляется не чаще раза в 5 минут, без истории активности и без финансовых данных. Миграция `a62501ed9b42` добавляет поле и точечные права.
-- Финальные проверки ветки: Backend 116 passed на одноразовой PostgreSQL 16; Web 77 passed; TypeScript и Vite production build прошли. Проверены runtime column grants; `audit_events.request_id` остаётся недоступен. Рабочая БД/кластер не изменялись.
+- Финальные CI: Backend 116 passed; Web 77 passed и production build; Security/Trivy и Telegram integration успешны. Runtime-метаданные подтвердили, что миграции `a62401ed9b42`/`a62501ed9b42` в production не применены: колонки `users.last_activity_at` нет, runtime role не имеет audit SELECT. Code rollout прошёл без изменений финансовых строк.
 
 ## Осталось и продолжение
 
-1. Доставить разрешённую ветку через main и штатный GitOps; проверить обе миграции, отказ API без полномочий и Owner-сеанс с актуальной MFA.
+1. После отдельного разрешения применить `a62401ed9b42` и `a62501ed9b42` через выделенную authorized migration identity; затем проверить schema grants, authenticated API и Owner-сеанс с актуальной MFA.
 2. После запуска учитывать, что MAU наберёт окно постепенно: исторических отметок активности нет. Боты и отключённые профили не считаются активными.
 3. Завершить остальные функции этапа 26: ошибки и интеграции, активность Telegram, управление доступом/регистрацией/уведомлениями, backup-статус и ссылки.
 4. Затем пройти этапы 27–32. Почтовый сервер, DNS почты и восстановление по email отложены до финала по решению владельца.
 
 ## Блокеры и ограничения
 
-- Технического блокера для публикации нет; нужен штатный CI/GitOps rollout и постпроверка.
+- Runtime role не имеет DDL, в manifests нет migration job/init-container, `finops_migrator` отсутствует. Нужен authorized migration user; не запускать DDL под runtime ролью и не использовать bootstrap credentials без отдельного подтверждения.
 - Перед выдачей полномочий подтверждать реальные MFA claims, привязку и ограниченную область Vault. Не считать Owner активированным по одному факту входа.
 - Сохранять минимальные права, приватность audit log и архитектуру Git → GitHub → Argo CD → Kubernetes.
 
