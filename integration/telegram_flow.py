@@ -107,6 +107,9 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert (await client.get("/wallets",headers=owner)).json()[0]["balance"].startswith("11.22")
         await dispatch(150,"period:quarter",True)
         assert "11.22" in replies[-1] and "Доля накоплений" in replies[-1]
+        assert "Крупнейший расход" in replies[-1] and "Прошлый период" in replies[-1]
+        await dispatch(154,"period:half",True)
+        assert "Полугодие" in replies[-1] and "11.22" in replies[-1]
         await dispatch(151,"period:prev_month",True)
         assert "Прошлый месяц" in replies[-1]
         await dispatch(152,"/stats 01.02.2024 29.02.2024")
@@ -169,6 +172,9 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert "Перевод учтён" in replies[-1]
         await dispatch(66,save,True)
         assert await balances()==["9.1200","2.1000"]
+        holdings=(await client.get("/wallets/totals",headers=owner)).json()
+        assert holdings==[dict(currency="RUB",accounts=2,balance="11.2200")]
+        assert (await client.get("/wallets/totals",headers=other)).json()==[]
         await dispatch(67,"report",True)
         assert "11.22" in replies[-1]
         await dispatch(52,"/plans")

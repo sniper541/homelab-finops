@@ -607,14 +607,14 @@ async def close_catalog(update, context):
 
 PERIODS = {"day":"Сегодня", "week":"Неделя", "month":"Месяц", "year":"Год",
            "prev_day":"Вчера", "prev_week":"Прошлая неделя", "prev_month":"Прошлый месяц",
-           "prev_year":"Прошлый год", "quarter":"Квартал", "prev_quarter":"Прошлый квартал",
+           "half":"Полугодие", "prev_half":"Прошлое полугодие", "prev_year":"Прошлый год", "quarter":"Квартал", "prev_quarter":"Прошлый квартал",
            "range":"Свои даты","all":"За всё время"}
 
 
 def period_buttons():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(PERIODS[k], callback_data="period:"+k) for k in pair]
-        for pair in [(k, "prev_"+k) for k in ("day","week","month","quarter","year")]
+        for pair in [(k, "prev_"+k) for k in ("day","week","month","quarter","half","year")]
     ] + [[InlineKeyboardButton("За всё время", callback_data="report"),
           InlineKeyboardButton("Свои даты", callback_data="period:range")]])
 
@@ -644,6 +644,7 @@ async def period_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.effective_message.reply_text("Укажите начало и конец по порядку, например /stats 01.02.2024 29.02.2024")
             return
         params = {"period":"range","on":start.isoformat(),"through":end.isoformat()}
+    params["details"] = True
     try:
         result = await api_request("GET", "/reports/period",
                                    telegram_id=update.effective_user.id, params=params)
@@ -659,11 +660,24 @@ async def period_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if Decimal(row["income"]) > 0:
                 rate = Decimal(row["net"])*100 / Decimal(row["income"])
                 lines.append(f"Доля накоплений · {rate:.1f}%")
-        lines.append("\n/menu — главное меню")
+            if row.get("daily") is not None:
+                lines.append(f"В среднем за день · {row['daily']}")
+            if row.get("forecast") is not None:
+                lines.append(f"Прогноз месяца по текущему темпу · {row['forecast']}")
+            if row.get("previous"):
+                prev = row["previous"]
+                lines.append(f"Прошлый период · {prev['start']} — {prev['end']}")
+                lines.append(f"Расходы тогда · {prev['expense']} · изменение {Decimal(prev['change']):+.2f}")
+            if Decimal(row["expense"]) and "largest_expense" in row:
+                lines.append(f"Крупнейший расход · {row['largest_expense']}")
+                for group in [g for g in row["groups"] if g["type"]=="expense"][:3]:
+                    name = " ".join(group["name"].split())[:32]
+                    lines.append(f"  {name} · {group['amount']}")
+        lines.append("\n/balance — остатки · /plans — планы · /menu")
         reply = "\n".join(lines)
     except (httpx.HTTPError, KeyError, RuntimeError, ValueError):
         reply = "Не удалось получить отчёт. Повторите позже."
-    await update.effective_message.reply_text(reply, reply_markup=period_buttons(), protect_content=True)
+    await update.effective_message.reply_text(reply, reply_markup=period_buttons(), protect_content=True, disable_web_page_preview=True)
 
 
 async def transactions(update, context):
@@ -857,7 +871,7 @@ def build(worker):
     application.add_handler(CallbackQueryHandler(help_menu, pattern="^help$"))
 
     application.add_handler(CommandHandler("stats", period_report))
-    application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:((prev_)?(day|week|month|quarter|year)|range)$"))
+    application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:((prev_)?(day|week|month|quarter|half|year)|range)$"))
     application.add_handler(CommandHandler("settings", settings))
     application.add_handler(CommandHandler("cancel", cancel))
 

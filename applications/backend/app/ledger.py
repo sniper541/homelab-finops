@@ -75,6 +75,27 @@ def once(cur, uid, action, key, payload, create):
 def ledger_router(identity):
     router = APIRouter(tags=["Ledger"])
 
+    @router.get("/wallets/totals")
+    def totals(user=Depends(identity)):
+        uid = user["id"]
+        with get_connection() as db, scoped(db, uid) as cur:
+            return cur.execute("""
+                WITH active AS (
+                  SELECT id, currency, opening_balance FROM wallets
+                  WHERE user_id=%(uid)s AND archived_at IS NULL
+                ), amounts AS (
+                  SELECT id, opening_balance AS amount FROM active
+                  UNION ALL
+                  SELECT t.wallet_id, CASE WHEN c.type='income' THEN t.amount ELSE -t.amount END
+                  FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
+                  WHERE t.user_id=%(uid)s AND t.deleted_at IS NULL AND t.wallet_id IS NOT NULL
+                  UNION ALL SELECT to_wallet, amount FROM transfers WHERE user_id=%(uid)s
+                  UNION ALL SELECT from_wallet, -amount FROM transfers WHERE user_id=%(uid)s
+                )
+                SELECT currency, count(DISTINCT a.id) AS accounts, sum(amount)::text AS balance
+                FROM active a JOIN amounts USING (id) GROUP BY currency ORDER BY currency
+            """, {"uid":uid}).fetchall()
+
     @router.get("/wallets")
     def wallets(user=Depends(identity), archived: bool = False,
                 limit: int = Query(100, ge=1, le=200), after: int = Query(0, ge=0, le=2**63-1)):

@@ -70,3 +70,29 @@ async def test_invalid_ranges(client, users, issue_token):
     for args in ("range","range&on=2024-04-02&through=2024-04-01","day&through=2024-04-02",
                  "range&previous=true&on=2024-01-01&through=2024-02-01"):
         assert (await client.get("/reports/period?period="+args,headers=h)).status_code==422
+
+
+async def test_insights(client,users,issue_token):
+    a,b = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
+    uid=users[0]["id"]
+    cat=(await client.post("/categories",headers=a,json=dict(name="Food",type="expense"))).json()["id"]
+    with get_connection() as db:
+        db.execute("""INSERT INTO transactions(user_id,category_id,amount,occurred_at)
+                      SELECT %s,%s,1.25,'2024-02-01T10:00:00Z' FROM generate_series(1,120)""",(uid,cat))
+        db.execute("""INSERT INTO transactions(user_id,category_id,amount,occurred_at)
+                      VALUES (%s,%s,12.40,'2024-01-31T20:59:59Z'),(%s,%s,24,'2024-02-29T20:59:59Z')""",
+                   (uid,cat,uid,cat))
+    path="/reports/period?details=true&period=month&on=2024-02-17"
+    report=(await client.get(path,headers=a)).json()
+    row=report["totals"][0]
+    assert row["count"]==121 and row["daily"]=="6.00" and row["expense"]=="174.00"
+    assert row["largest_expense"]=="24.00" and row["forecast"] is None
+    assert row["groups"]==[dict(name="Food",amount="174.00",type="expense")]
+    assert row["previous"]["expense"]=="12.40" and row["previous"]["change"]=="161.60"
+    assert [r["expense"] for r in row["points"]]==["150.00","24.00"]
+    assert (await client.get(path,headers=b)).json()["totals"]==[]
+    half=(await client.get("/reports/period?period=half&on=2024-09-10&details=true",headers=a)).json()
+    assert half["start"]=="2024-07-01" and half["end"]=="2024-12-31"
+    assert half["totals"][0]["count"]==0 and half["totals"][0]["previous"]["expense"]=="186.40"
+    all_time=(await client.get("/reports/period?period=all&details=true",headers=a)).json()
+    assert all_time["totals"][0]["previous"] is None

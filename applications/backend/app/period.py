@@ -5,14 +5,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.database import get_connection
+from app.insights import collect
 
 
 def period_router(identity):
     router = APIRouter(tags=["Reports"])
 
     @router.get("/reports/period")
-    def report(response: Response, period: Literal["day", "week", "month", "quarter", "year", "range", "all"],
-               previous: bool = False, through: date | None = None,
+    def report(response: Response, period: Literal["day", "week", "month", "quarter", "half", "year", "range", "all"],
+               details: bool = False, previous: bool = False, through: date | None = None,
                on: date | None = None, user=Depends(identity)):
         response.headers["Cache-Control"] = "private, no-store"
         if on and not 1900 <= on.year <= 9998:
@@ -25,7 +26,9 @@ def period_router(identity):
         elif through is not None:
             raise HTTPException(422, "Unexpected end date")
         unit = "day" if period in ("range","all") else period
-        span = "3 months" if unit == "quarter" else "1 "+unit
+        span = {"quarter":"3 months","half":"6 months"}.get(unit,"1 "+unit)
+        if period=="half":
+            unit = "year"
         uid = user["id"]
         with get_connection() as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -38,20 +41,26 @@ def period_router(identity):
                     SELECT coalesce((SELECT timezone FROM user_settings WHERE user_id=%s),
                                     'Europe/Moscow') AS zone
                 ), dates AS (
-                    SELECT zone,date_trunc(%s,coalesce(%s::date,
-                           (current_timestamp AT TIME ZONE zone)::date)::timestamp) AS start
-                    FROM pref
+                    SELECT zone,date_trunc(%s,d::timestamp) +
+                           CASE WHEN %s AND extract(month FROM d)>6 THEN interval '6 months'
+                                ELSE interval '0 days' END AS start
+                    FROM pref CROSS JOIN LATERAL (
+                        SELECT coalesce(%s::date,(current_timestamp AT TIME ZONE zone)::date) AS d
+                    ) anchor
                 ), bounds AS (
                     SELECT zone, start - %s::interval AS start,
                            coalesce(%s::date + 1, start + %s::interval) AS finish FROM dates
                 )
                 SELECT zone,start::date,finish::date-1,
                        start AT TIME ZONE zone,finish AT TIME ZONE zone FROM bounds
-            """, (uid, unit, on, span if previous else "0 days", through,
+            """, (uid, unit, period=="half", on, span if previous else "0 days", through,
                   "0 days" if previous else span)).fetchone()
             if period == "all":
                 start = end = None
                 lower, upper = "-infinity", "infinity"
+            if details:
+                totals = collect(db,uid,zone,period,start,end,lower,upper,span)
+                return dict(period=period,timezone=zone,start=start,end=end,totals=totals)
             rows = db.execute("""
                 SELECT t.currency, count(*),
                        coalesce(sum(t.amount) FILTER (WHERE c.type='income'),0),

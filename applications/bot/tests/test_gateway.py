@@ -167,7 +167,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         report=dict(start="2024-02-01",end="2024-02-29",timezone="Europe/Moscow",totals=[])
         with patch.object(main,"api_request",AsyncMock(return_value=report)) as api:
             await main.period_report(update,None)
-        api.assert_awaited_once_with("GET","/reports/period",telegram_id=1,params={"period":"month"})
+        api.assert_awaited_once_with("GET","/reports/period",telegram_id=1,params={"period":"month","details":True})
         self.assertIn("операций нет",msg.reply_text.await_args.args[0])
         self.assertTrue(msg.reply_text.await_args.kwargs["protect_content"])
 
