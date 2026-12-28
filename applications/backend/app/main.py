@@ -1,3 +1,4 @@
+from datetime import date
 import os
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
@@ -252,6 +253,32 @@ class HistoryFilter(RequestModel):
     offset: int = 0
     search: str = ""
     kind: Literal["income", "expense"] | None = None
+    wallet_id: int | None = Field(default=None, gt=0, le=2**63-1)
+    category_id: int | None = Field(default=None, gt=0, le=2**63-1)
+    start: date | None = None
+    end: date | None = None
+
+
+@bot.post("/transactions/search")
+def bot_history(filters: HistoryFilter, user: dict = Depends(get_bot_user)):
+    return history(current_user=user, **filters.model_dump())
+
+
+@bot.post("/transactions/{transaction_id}/trash")
+def bot_trash(transaction_id: int, version: int, user: dict = Depends(get_bot_user)):
+    return change_visibility(user["id"], transaction_id, version, restore=False)
+
+
+@bot.post("/transactions/{transaction_id}/restore")
+def bot_restore(transaction_id: int, version: int, user: dict = Depends(get_bot_user)):
+    return change_visibility(user["id"], transaction_id, version, restore=True)
+
+
+@bot.put("/entries/{entry_id}")
+def bot_edit(entry_id: int, payload: Revision, key: Key, user: dict = Depends(get_bot_user)):
+    if not 0 < entry_id < 2**63:
+        raise HTTPException(422, "Invalid entry")
+    return write_entry(payload, key, user, entry_id)
 
 
 @app.post("/transactions/search")
@@ -275,7 +302,10 @@ def history(
     tag: str | None = None,
     order: str = "recent",
     kind: Literal["income", "expense"] | None = None,
+    wallet_id=None, category_id=None, start=None, end=None,
 ):
+    if (start is None) != (end is None) or (start and (start>end or start.year<1900 or end.year>9998)):
+        raise HTTPException(422, "Invalid history range")
     if not 1 <= limit <= 500 or not 0 <= offset <= 1000000 or len(search) > 100 or "\x00" in search:
         raise HTTPException(400, "Invalid page or search")
     term = search.strip()
@@ -284,14 +314,23 @@ def history(
         conn.execute("SET LOCAL statement_timeout = '5s'")
         conn.execute("SELECT set_config('finops.user_id',%s,true)",(str(current_user["id"]),))
         rows = conn.execute("""
+            WITH prefs AS (
+                SELECT coalesce((SELECT timezone FROM user_settings WHERE user_id=%s),'Europe/Moscow') AS zone
+            )
             SELECT t.id, t.amount, t.description, t.occurred_at,
                    c.id, c.name, c.icon, c.type, t.version, t.deleted_at,
                    t.wallet_id, t.currency, t.source,
                    ARRAY(SELECT g.name FROM transaction_tags tt JOIN tags g ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
-                         WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id ORDER BY g.name)
-            FROM transactions t
+                         WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id ORDER BY g.name),
+                   w.name, to_char(t.occurred_at AT TIME ZONE prefs.zone,'YYYY-MM-DD HH24:MI'),prefs.zone
+            FROM transactions t CROSS JOIN prefs
+            LEFT JOIN wallets w ON w.user_id=t.user_id AND w.id=t.wallet_id
             JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
             WHERE t.user_id = %s AND (t.deleted_at IS NOT NULL) = %s
+              AND (%s::bigint IS NULL OR t.wallet_id=%s)
+              AND (%s::bigint IS NULL OR t.category_id=%s)
+              AND (%s::date IS NULL OR (t.occurred_at >= (%s::date::timestamp AT TIME ZONE prefs.zone)
+                AND t.occurred_at < ((%s::date+1)::timestamp AT TIME ZONE prefs.zone)))
               AND (%s::text IS NULL OR c.type = %s)
               AND (%s = '' OR strpos(lower(coalesce(t.description,'')), lower(%s)) > 0
                            OR strpos(lower(c.name), lower(%s)) > 0
@@ -308,7 +347,8 @@ def history(
                      CASE WHEN %s='recent' THEN t.deleted_at END DESC,
                      t.occurred_at DESC, t.id DESC
             LIMIT %s OFFSET %s
-        """, (current_user["id"], deleted, kind, kind, term, term, term, term, tag, tag, order, order, order, order, limit, offset)).fetchall()
+        """, (current_user["id"], current_user["id"], deleted, wallet_id, wallet_id, category_id,
+              category_id, start, start, end, kind, kind, term, term, term, term, tag, tag, order, order, order, order, limit, offset)).fetchall()
 
     return [
         {
@@ -316,6 +356,7 @@ def history(
             "description": row[2], "occurred_at": row[3],
             "category": {"id": row[4], "name": row[5], "icon": row[6], "type": row[7]},
             "version": row[8], "deleted_at": row[9], "wallet_id": row[10], "currency": row[11], "source": row[12], "tags": row[13],
+            "wallet_name": row[14], "local_time": row[15], "timezone": row[16],
         }
         for row in rows
     ]

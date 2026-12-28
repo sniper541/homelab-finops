@@ -209,6 +209,50 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert "Готово" in replies[-1]
         assert any(c["id"]==first["id"] for c in await library())
 
+        await dispatch(300,"/history")
+        await click("period")
+        await click("open")
+        assert "Наличные" in replies[-1]
+        await click("filter")
+        assert "по категории" in replies[-1]
+        await click("open")
+        await click("edit")
+        await dispatch(301,"5,55")
+        assert "Сохранить?" in replies[-1]
+        assert await balances()==["9.1200","2.1000"]
+        save_edit = await click("confirm")
+        assert "Готово" in replies[-1]
+        assert await balances()==["8.1200","2.1000"]
+        await dispatch(302,save_edit,True)
+        assert await balances()==["8.1200","2.1000"]
+        await dispatch(307,"/history")
+        await click("open")
+        await click("trash")
+        abandoned = next(b for b in buttons if ":confirm:" in b)
+        await dispatch(308,"/cancel")
+        await dispatch(309,abandoned,True)
+        assert await balances()==["8.1200","2.1000"]
+        await dispatch(303,"/history")
+        await click("open")
+        await click("trash")
+        assert await balances()==["8.1200","2.1000"]
+        await click("confirm")
+        assert await balances()==["13.6700","2.1000"]
+        await dispatch(304,"/history")
+        trash = [b for b in buttons if ":filter:" in b][-1]
+        await dispatch(305,trash,True)
+        await click("open")
+        await click("restore")
+        await click("confirm")
+        assert await balances()==["8.1200","2.1000"]
+        await dispatch(306,"/history 01.01.2000 01.01.2001")
+        assert "Нет операций" in replies[-1]
+        others = {"Authorization":"Bearer "+service,"X-Telegram-User-ID":"20202"}
+        assert (await client.post("/bot/transactions/search",headers=others,
+            json={"wallet_id":rows[0]["wallet_id"]})).json()==[]
+        assert (await client.post("/bot/transactions/"+str(rows[0]["id"])+"/trash?version=1",
+            headers=others)).status_code==404
+
         # A separate synthetic Telegram-only account, never the existing owner.
         import time
         from app.database import get_connection

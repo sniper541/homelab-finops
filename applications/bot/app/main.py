@@ -22,6 +22,7 @@ from telegram.ext import (
     filters,
 )
 import catalog
+import journal
 import asyncio
 import logging
 from uuid import NAMESPACE_URL, uuid5
@@ -633,57 +634,14 @@ async def period_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.effective_message.reply_text(reply, reply_markup=period_buttons(), protect_content=True)
 
 
-async def transactions(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-):
-    query = update.callback_query
-    if query:
-        await acknowledge(query)
+async def transactions(update, context):
+    return await journal.browse(update, context, api_request, acknowledge, parse_amount, main_menu)
 
-    telegram_id = update.effective_user.id
 
-    try:
-        result = await api_request(
-            "GET",
-            "/transactions",
-            telegram_id=telegram_id,
-            params={
-                    "limit": 10,
-            },
-        )
-
-        if not result:
-            text = "🧾 Операций пока нет."
-        else:
-            lines = ["🧾 Последние операции\n"]
-
-            for item in result:
-                category = item.get("category") or {}
-                category_type = category.get("type")
-
-                icon = "💰" if category_type == "income" else "💸"
-
-                category_name = category.get("name", "Без категории")
-
-                lines.append(
-                    f"{icon} {item['amount']} — {category_name}"
-                )
-
-            text = "\n".join(lines)
-
-        await update.effective_message.reply_text(
-            text, protect_content=True, disable_web_page_preview=True,
-            reply_markup=main_menu(),
-        )
-
-    except TelegramError:
-        raise
-    except Exception:
-        await update.effective_message.reply_text(
-            "Не удалось получить операции.",
-            reply_markup=main_menu(),
-        )
+async def close_history(update, context):
+    context.user_data.pop("history",None)
+    await update.message.reply_text("Изменение отменено.", reply_markup=main_menu())
+    return ConversationHandler.END
 
 
 async def settings(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -752,6 +710,7 @@ async def unfinished(update, context):
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.pop("history",None)
     uid = update.effective_user.id
     draft = context.user_data.pop("draft", None)
     try:
@@ -788,6 +747,8 @@ def build(worker):
 
     transaction_handler = ConversationHandler(
         entry_points=[
+            CommandHandler("history", transactions),
+            CallbackQueryHandler(transactions, pattern="^(transactions$|hist:)"),
             CommandHandler("categories", categories),
             CallbackQueryHandler(categories, pattern="^categories$"),
             CommandHandler("resume", resume),
@@ -801,6 +762,11 @@ def build(worker):
             ),
         ],
         states={
+            journal.EDIT: [
+                CommandHandler("cancel", close_history),
+                CommandHandler("resume", unfinished),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, transactions),
+            ],
             catalog.STATE: [
                 CommandHandler("cancel", close_catalog),
                 CommandHandler("categories", categories),
@@ -827,8 +793,8 @@ def build(worker):
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("resume", resume),
-            CommandHandler(["income","expense","transfer","categories"], unfinished),
-            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer|categories)$"),
+            CommandHandler(["income","expense","transfer","categories","history"], unfinished),
+            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer|categories|transactions|hist:.*)$"),
             MessageHandler(filters.TEXT & ~filters.COMMAND, unfinished),
         ],
     )
@@ -847,7 +813,7 @@ def build(worker):
     application.add_handler(CallbackQueryHandler(balance, pattern=r"^balance:[0-9]{1,19}$"))
     application.add_handler(CommandHandler("help", help_menu))
     application.add_handler(CallbackQueryHandler(help_menu, pattern="^help$"))
-    application.add_handler(CommandHandler("history", transactions))
+
     application.add_handler(CommandHandler("stats", period_report))
     application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:((prev_)?(day|week|month|quarter|year)|range)$"))
     application.add_handler(CommandHandler("settings", settings))
@@ -857,9 +823,7 @@ def build(worker):
     application.add_handler(
         CallbackQueryHandler(period_report, pattern="^report$")
     )
-    application.add_handler(
-        CallbackQueryHandler(transactions, pattern="^transactions$")
-    )
+
     application.add_handler(
         CallbackQueryHandler(settings, pattern="^settings$")
     )
