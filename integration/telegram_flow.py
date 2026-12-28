@@ -16,6 +16,10 @@ import main as bot
 
 @pytest.mark.anyio
 async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
+    # Model normal pacing separately from the burst test.
+    import itertools
+    import throttle
+    monkeypatch.setattr(throttle, "monotonic", itertools.count(1000).__next__)
     service = issue_token(azp="finops-bot", resource_access={"finops-api":{"roles":["telegram-bot"]}})
     owner, other = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     replies = []
@@ -61,9 +65,22 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
 
     try:
         await dispatch(1,"/start")
+        async def click(action):
+            key = next(x for x in buttons if ":"+action+":" in x)
+            assert len(key.encode()) <= 64
+            await dispatch(200+len(replies),key,True)
+            return key
+
+        await dispatch(90,"/resume")
+        assert "черновиков нет" in replies[-1] and "/setup" in replies[-1]
+        await dispatch(91,"500 продукты")
+        assert "Черновик не создан" in replies[-1]
         await dispatch(100,"setup",True)
-        await dispatch(101,"setup_cash",True)
-        await dispatch(102,"setup_defaults",True)
+        await click("cash")
+        assert "Счёт создан" in replies[-1]
+        await dispatch(102,"/setup")
+        await click("defaults")
+        assert "Добавлено" in replies[-1]
         for i,kind,money in [(2,"income","15,77"),(7,"expense","4,55")]:
             cat = (await client.post("/categories",headers=owner,json={"type":kind,"name":kind})).json()
             await dispatch(i,"add_"+kind,True)
@@ -159,12 +176,6 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]
         assert (await client.get("/transactions",headers=other)).json()==[]
 
-        async def click(action):
-            key = next(x for x in buttons if ":"+action+":" in x)
-            assert len(key.encode()) <= 64
-            await dispatch(200+len(replies),key,True)
-            return key
-
         await dispatch(180,"/categories")
         await click("expense")
         await click("new")
@@ -252,6 +263,32 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
             json={"wallet_id":rows[0]["wallet_id"]})).json()==[]
         assert (await client.post("/bot/transactions/"+str(rows[0]["id"])+"/trash?version=1",
             headers=others)).status_code==404
+
+        await dispatch(400,"/setup")
+        await click("wallet")
+        await click("kind")
+        await dispatch(401,"Копилка")
+        await dispatch(402,"1 234,56")
+        assert "1234.56" in replies[-1]
+        assert len(await balances())==2
+        old_save = await click("save")
+        assert "Счёт создан" in replies[-1]
+        await dispatch(403,old_save,True)
+        assert "устарела" in replies[-1]
+        assert (await balances())[-1]=="1234.5600" and len(await balances())==3
+        await dispatch(404,"/setup")
+        await click("zone")
+        await click("manual")
+        await dispatch(405,"Asia/Tokyo")
+        assert "Применить" in replies[-1]
+        await click("apply")
+        assert "сохранён" in replies[-1]
+        await dispatch(406,"period:day",True)
+        assert "Asia/Tokyo" in replies[-1]
+        await dispatch(407,"/setup")
+        await click("wallet")
+        await dispatch(408,"/cancel")
+        assert len(await balances())==3
 
         # A separate synthetic Telegram-only account, never the existing owner.
         import time

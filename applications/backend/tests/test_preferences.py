@@ -53,3 +53,23 @@ async def test_deletion_request(client, users, issue_token):
     for route in [path,"/me/preferences"]:
         assert (await client.get(route)).status_code==401
         assert (await client.get(route,headers={"Authorization":"Bearer "+issue_token(users[0]["sub"],azp="finops-bot")})).status_code==403
+
+
+async def test_bot_timezone(client, users, issue_token):
+    web = {"Authorization":"Bearer "+issue_token(users[0]["sub"])}
+    service = issue_token(azp="finops-bot", resource_access={"finops-api":{"roles":["telegram-bot"]}})
+    bot = {"Authorization":"Bearer "+service,"X-Telegram-User-ID":"10101"}
+    path = "/bot/timezone"
+    assert (await client.get(path,headers=web)).status_code==403
+    initial=(await client.get(path,headers=bot)).json()
+    assert initial=={"timezone":"Europe/Moscow","version":None}
+    assert (await client.put(path,headers=bot,json=dict(initial,display_name="bad"))).status_code==422
+    assert (await client.put(path,headers=bot,json=dict(initial,timezone="Bad/Zone"))).status_code==422
+    assert (await client.put("/me/preferences",headers=web,json=dict(initial,display_name="Demo"))).status_code==200
+    assert (await client.put(path,headers=bot,json=initial)).status_code==409
+    updated=(await client.get(path,headers=bot)).json()
+    assert set(updated)=={"timezone","version"}
+    res=await client.put(path,headers=bot,json=dict(updated,timezone="Asia/Tokyo"))
+    assert res.status_code==200 and set(res.json())=={"timezone","version"}
+    assert (await client.get("/me/preferences",headers=web)).json()["display_name"]=="Demo"
+    assert (await client.get(path,headers={**bot,"X-Telegram-User-ID":"20202"})).json()==initial

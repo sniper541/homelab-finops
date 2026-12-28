@@ -18,6 +18,7 @@ from app.tags import clean_tags, replace_tags
 from app.period import period_router
 from app.csv_import import router as csv_router
 from app.planning import router as planning_router
+from app import preferences as profile
 from app.preferences import router as preferences_router
 from app.drafts import router as drafts_router
 from app.link import router as link_router
@@ -162,6 +163,29 @@ def revise_entry(entry_id: int, payload: Revision, key: Key, user: dict = Depend
 @app.post("/entries")
 def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user)):
     return write_entry(payload, key, user)
+
+
+class BotTimezone(RequestModel):
+    timezone: str = Field(max_length=64, pattern=r"^(UTC|[A-Za-z]+/[A-Za-z0-9_+/-]+)$")
+    version: AwareDatetime | None
+
+
+@bot.get("/timezone")
+def bot_timezone(response: Response, user: dict = Depends(get_bot_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    row = profile.preferences(user)
+    return {"timezone":row["timezone"], "version":row["version"]}
+
+
+@bot.put("/timezone")
+def update_bot_timezone(payload: BotTimezone, user: dict = Depends(get_bot_user)):
+    current = profile.preferences(user)
+    if current["version"] != payload.version:
+        raise HTTPException(409, "Reload preferences")
+    settings = profile.Settings(display_name=current["display_name"], timezone=payload.timezone,
+                                version=payload.version)
+    row = profile.save(settings,user)
+    return {"timezone":row["timezone"], "version":row["version"]}
 
 
 @bot.post("/entries")

@@ -21,6 +21,8 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+from throttle import FloodGuard
+import onboarding
 import catalog
 import journal
 import asyncio
@@ -280,7 +282,7 @@ async def resume(update, context):
     try:
         saved = await api_request("GET", "/draft", telegram_id=uid)
         if not saved or saved["seconds"] <= 0:
-            await update.message.reply_text("Активных черновиков нет. Новый ввод через /menu.")
+            await update.message.reply_text("Активных черновиков нет. Начните с /setup или введите «500 продукты». До подтверждения можно продолжить ввод через /resume в течение 10 минут.")
             return ConversationHandler.END
         expires = time.monotonic()+saved["seconds"]
         data = saved["body"].copy()
@@ -333,7 +335,7 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
         return ConversationHandler.END
     wallets = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
     if not wallets or not cats:
-        await update.message.reply_text("Нужны счёт в RUB и категория. Начните с /setup.")
+        await update.message.reply_text("Черновик не создан. Нужны счёт в RUB и категория. Откройте /setup и повторите ввод.")
         return ConversationHandler.END
     choices = {c["id"]:c["name"] for c in cats}
     matches = [i for i, name in choices.items() if " ".join(name.casefold().split()) == hint]
@@ -519,25 +521,7 @@ async def commit_entry(update, draft):
 
 
 async def setup(update, context):
-    action = "setup"
-    if update.callback_query:
-        await acknowledge(update.callback_query)
-        action = update.callback_query.data
-    uid = update.effective_user.id
-    text = "Выберите, что добавить. Другой стартовый остаток задайте в приложении."
-    try:
-        if action == "setup_cash":
-            await api_request("POST", "/wallets", telegram_id=uid, update_id=update.update_id,
-                              json=dict(name="Наличные", kind="cash", currency="RUB", opening_balance="0.00"))
-            text = "Счёт создан. Проверить /balance."
-        elif action == "setup_defaults":
-            result = await api_request("POST", "/categories/defaults", telegram_id=uid)
-            text = f"Добавлено категорий · {result['added']}. Попробуйте «500 продукты»."
-    except (httpx.HTTPError, RuntimeError):
-        text = "Проверьте /balance и категории в /menu. Возможно, счёт уже существует."
-    buttons = [[InlineKeyboardButton("Создать «Наличные» · 0 RUB", callback_data="setup_cash")],
-               [InlineKeyboardButton("Добавить стандартные категории", callback_data="setup_defaults")]]
-    await update.effective_message.reply_text(text, reply_markup=InlineKeyboardMarkup(buttons), protect_content=True)
+    return await onboarding.setup(update, context, api_request, acknowledge, parse_amount, main_menu)
 
 
 async def plans(update, context):
@@ -678,7 +662,7 @@ async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
             lines.append(f"{name} · {amount} {row['currency']}")
         buttons = []
         if not rows:
-            lines.append("Здесь пока нет счетов. Добавьте счёт в приложении.")
+            lines.append("Здесь пока нет счетов. Создайте первый через /setup.")
         else:
             lines.append("\nУчтены начальные суммы и переводы. Операции без счёта в остаток не входят.")
         if len(rows) > 8:
@@ -743,10 +727,13 @@ def build(worker):
     )
     application.add_error_handler(safe_error)
 
-    application.add_handler(TypeHandler(Update, private_chat_only), group=-1)
+    application.add_handler(TypeHandler(Update, private_chat_only), group=-2)
+    application.add_handler(TypeHandler(Update, FloodGuard()), group=-1)
 
     transaction_handler = ConversationHandler(
         entry_points=[
+            CommandHandler("setup", setup),
+            CallbackQueryHandler(setup, pattern="^setup$"),
             CommandHandler("history", transactions),
             CallbackQueryHandler(transactions, pattern="^(transactions$|hist:)"),
             CommandHandler("categories", categories),
@@ -762,6 +749,12 @@ def build(worker):
             ),
         ],
         states={
+            onboarding.STATE: [
+                CommandHandler(["setup","cancel"], setup),
+                CommandHandler("resume", unfinished),
+                CallbackQueryHandler(setup, pattern="^(setup$|init:)"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, setup),
+            ],
             journal.EDIT: [
                 CommandHandler("cancel", close_history),
                 CommandHandler("resume", unfinished),
@@ -793,8 +786,8 @@ def build(worker):
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("resume", resume),
-            CommandHandler(["income","expense","transfer","categories","history"], unfinished),
-            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer|categories|transactions|hist:.*)$"),
+            CommandHandler(["income","expense","transfer","categories","history","setup"], unfinished),
+            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer|categories|transactions|setup|hist:.*)$"),
             MessageHandler(filters.TEXT & ~filters.COMMAND, unfinished),
         ],
     )
@@ -804,8 +797,7 @@ def build(worker):
     application.add_handler(CommandHandler("menu", menu))
 
     application.add_handler(transaction_handler)
-    application.add_handler(CommandHandler("setup", setup))
-    application.add_handler(CallbackQueryHandler(setup, pattern="^setup(_cash|_defaults)?$"))
+    application.add_handler(CallbackQueryHandler(stale, pattern="^(init:|setup_(cash|defaults)$)"))
     application.add_handler(CommandHandler("plans", plans))
     application.add_handler(CallbackQueryHandler(plans, pattern="^plans$"))
     application.add_handler(CallbackQueryHandler(stale, pattern="^(save|discard|wallet|category|page):"))
