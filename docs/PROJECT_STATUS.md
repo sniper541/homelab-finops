@@ -8,7 +8,7 @@
 - Последняя GitOps ревизия: `206b715` (автообновление image tags для коммита `0d0e234`). Backend/Web CI, Security, Telegram integration успешны; `finops-api`, `finops-web`, `finops-bot` Synced/Healthy. Новый API/Web образ развернут.
 - Audit log требует Owner, свежую MFA и подтверждённую пару; ответ ограничен event ID, actor ID, действием, временем и результатом. Миграция `a62401ed9b42` разрешает чтение только этих колонок.
 - DAU/WAU/MAU считаются для активных web-профилей по времени последней принятой аутентификации клиента `finops-web` в rolling окнах 24 часа, 7 и 30 дней. Timestamp обновляется не чаще раза в 5 минут, без истории активности и без финансовых данных. Миграция `a62501ed9b42` добавляет поле и точечные права.
-- Финальные CI: Backend 116 passed; Web 77 passed и production build; Security/Trivy и Telegram integration успешны. Runtime-метаданные подтвердили, что миграции `a62401ed9b42`/`a62501ed9b42` в production не применены: колонки `users.last_activity_at` нет, runtime role не имеет audit SELECT. Code rollout прошёл без изменений финансовых строк.
+- Финальные CI: Backend 116 passed; Web 77 passed и production build; Security/Trivy и Telegram integration успешны. Production сейчас: API 2/2 Ready на образе `0d0e234`; read-only проверка подтвердила отсутствие `users.last_activity_at`, поэтому аутентифицированные API-запросы, читающие эту колонку, могут завершаться ошибкой. Миграции `a62401ed9b42`/`a62501ed9b42` ещё не применены; GitOps health их не проверяет.
 
 ## Осталось и продолжение
 
