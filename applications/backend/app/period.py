@@ -6,13 +6,16 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.database import get_connection
 from app.insights import collect
+from app.report_download import download
+
+Period = Literal["day", "week", "month", "quarter", "half", "year", "range", "all"]
 
 
-def period_router(identity):
+def period_router(identity, *, downloads=False):
     router = APIRouter(tags=["Reports"])
 
     @router.get("/reports/period")
-    def report(response: Response, period: Literal["day", "week", "month", "quarter", "half", "year", "range", "all"],
+    def report(response: Response, period: Period,
                details: bool = False, previous: bool = False, through: date | None = None,
                on: date | None = None, user=Depends(identity)):
         response.headers["Cache-Control"] = "private, no-store"
@@ -75,4 +78,12 @@ def period_router(identity):
                            "income":format(income, ".2f"), "expense":format(expense, ".2f"),
                            "net":format(income-expense, ".2f")}
                           for currency,count,income,expense in rows]}
+
+    if downloads:
+        @router.get("/reports/export/{fmt}", response_class=Response)
+        def export(fmt: Literal["csv", "xlsx"], period: Period, response: Response,
+                   on: date | None = None, through: date | None = None, user=Depends(identity)):
+            data = report(response, period, details=True, on=on, through=through, user=user)
+            return download(data, fmt)
+
     return router

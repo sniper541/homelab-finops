@@ -31,3 +31,14 @@ it("renders an actual category and no fabricated projection",()=>{
   expect(html).toContain("75,0%");
   expect(html).not.toContain("Прогноз");
 });
+
+import { PrintReport } from "./PeriodReport";
+it("prints separate currencies and escapes category names",()=>{
+  const totals=["USD","RUB"].map(currency=>({currency,count:1,income:"0",expense:"2",net:"-2",
+    groups:[{type:"expense" as const,name:"<script>",amount:"2"}]}));
+  const html=renderToStaticMarkup(<PrintReport data={{start:null,end:null,timezone:"UTC",totals}}/>);
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).toContain("USD");
+  expect(html).toContain("RUB");
+  expect(html).not.toContain("<button");
+});

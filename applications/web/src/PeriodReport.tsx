@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight } from "lucide-react";
 import { getAccessToken } from "./auth";
 import { moneyText } from "./Wallets";
@@ -112,6 +112,72 @@ export function Results({data,open}:{data:Report;open?:Drill}) {
   </>;
 }
 
+export function PrintReport({data}:{data:Report}) {
+  return <article className="print-report">
+    <h1>FinOps · Отчёт о движении денег</h1>
+    <p>{data.start?day(data.start):"Всё время"}{data.end && " — "+day(data.end)} · {data.timezone}</p>
+    <p>Без переводов и удалённых операций. До пяти категорий каждого типа и 36 последних активных интервалов.</p>
+    {!data.totals.length && <p>За этот период операций нет.</p>}
+    {data.totals.map(r=><section key={r.currency??"legacy"}>
+      <h2>{r.currency??"Без валюты"} · Операций {r.count}</h2>
+      <table><tbody>
+        {([["Доходы",r.income],["Расходы",r.expense],["Чистый поток",r.net],
+          ["В среднем за день",r.daily],["Крупнейший расход",r.largest_expense],
+          ["Прогноз расходов",r.forecast],["Изменение расходов",r.previous?.change]]).map(([label,n])=>
+            n!=null && <tr key={label}><th>{label}</th><td>{moneyText(n,"")}</td></tr>)}
+        {r.previous && <tr><th>Расходы за {day(r.previous.start)} — {day(r.previous.end)}</th>
+          <td>{moneyText(r.previous.expense,"")}</td></tr>}
+        {r.groups?.map(g=><tr key={g.type+g.name}><td>{g.type==="income"?"Доходы":"Расходы"} · {g.name}</td>
+          <td>{moneyText(g.amount,"")}</td></tr>)}
+      </tbody></table>
+      {!!r.points?.length && <table><thead><tr><th>Интервал</th><th>Доходы</th><th>Расходы</th></tr></thead>
+        <tbody>{r.points.map(p=><tr key={p.date}><td>{p.date.slice(0,r.step==="year"?4:r.step==="month"?7:10)}</td>
+          <td>{moneyText(p.income,"")}</td><td>{moneyText(p.expense,"")}</td></tr>)}</tbody></table>}
+    </section>)}
+  </article>;
+}
+
+function Exports({url}:{url:string}) {
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState(false);
+  const active=useRef<AbortController|null>(null);
+  useEffect(()=>()=>active.current?.abort(),[]);
+  async function save(format:"csv"|"xlsx") {
+    if(active.current) return;
+    const controller=new AbortController();
+    active.current=controller;
+    setBusy(true);
+    setError(false);
+    try {
+      const token=await getAccessToken();
+      const response=await fetch(url.replace("/reports/period?","/reports/export/"+format+"?"),{
+        signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error",headers:{Authorization:"Bearer "+token}});
+      const mime=format==="csv"?"text/csv":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+      if(!response.ok || response.headers.get("content-type")?.split(";")[0]!==mime) throw new Error();
+      const blob=await response.blob();
+      if(controller.signal.aborted) return;
+      const link=document.createElement("a");
+      link.href=URL.createObjectURL(blob);
+      link.download="finops-report."+format;
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      link.click();
+    } catch {
+      if(!controller.signal.aborted) setError(true);
+    } finally {
+      active.current=null;
+      if(!controller.signal.aborted) setBusy(false);
+    }
+  }
+  return <div className="report-actions">
+    <strong>Сохранить отчёт</strong>
+    {(["csv","xlsx"] as const).map(f=><button type="button" className="ghost-button" key={f}
+      disabled={busy} onClick={()=>save(f)}>{f.toUpperCase()}</button>)}
+    <button type="button" className="ghost-button" onClick={()=>window.print()}>Печать / PDF</button>
+    {busy && <span role="status">Готовим файл…</span>}
+    {error && <span role="alert">Не удалось скачать отчёт. Повторите попытку.</span>}
+  </div>;
+}
+
 export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}) {
   const [period,choose]=useState<Period>("month");
   const [on,setOn]=useState("");
@@ -155,5 +221,9 @@ export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}
         onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data} open={open}/>:<p>Загружаем отчёт…</p>}
     </div>
     <small>Без переводов и корзины. Валюты разделены. Среднее по календарным дням, включая сегодняшний день для текущего периода. Прогноз по текущему темпу расходов.</small>
+    {data && !invalid && <>
+      <Exports key={reportPath(period,on,through)} url={reportPath(period,data.start??"",data.end??"")}/>
+      <PrintReport data={data}/>
+    </>}
   </section>
 }
