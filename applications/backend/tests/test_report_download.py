@@ -44,3 +44,32 @@ async def test_report_files(client, users, issue_token):
             assert not root.findall(".//{*}f")
             assert name in list(root.itertext()) and "12.34" in list(root.itertext())
             assert name not in list(sheet(other).itertext())
+
+
+@pytest.mark.anyio
+async def test_combined_filters(client, users, issue_token):
+    from app.tags import replace_tags
+    a,b = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
+    path = "/reports/filtered/{}?period=month&on=2024-02-29"
+    cat = (await client.post("/categories",headers=a,json=dict(name="Trip",type="expense"))).json()["id"]
+    uid = users[0]["id"]
+    with get_connection() as db:
+        db.execute("SELECT set_config('finops.user_id',%s,true)",(str(uid),))
+        wid=db.execute("""INSERT INTO wallets(user_id,name,kind,currency)
+                          VALUES (%s,'test','cash','RUB') RETURNING id""",(uid,)).fetchone()[0]
+        for date,tag in [("2024-02-14","flight"),("2024-02-16","car"),("2024-01-10","car")]:
+            tid=db.execute("""INSERT INTO transactions(user_id,category_id,amount,occurred_at,wallet_id,currency,source)
+                              VALUES (%s,%s,23.12,%s,%s,'RUB','web') RETURNING id""",
+                           (uid,cat,date,wid)).fetchone()[0]
+            replace_tags(db,uid,tid,[tag,"holiday"])
+    filters=dict(currency="RUB",kind="expense",category_id=cat,wallet_id=wid,tag=" FLIGHT ")
+    url = path.format("json")
+    assert (await client.post(url,json=filters)).status_code==401
+    assert (await client.post(url,json=dict(user_id=uid),headers=a)).status_code==422
+    assert (await client.post(url,json=filters,headers=b)).json()["totals"]==[]
+    result=(await client.post(url,json=filters,headers=a)).json()["totals"][0]
+    assert result["count"]==1 and result["expense"]=="23.12" and result["previous"]["count"]==0
+    for name,value in dict(currency="USD",kind="income",category_id=cat+1,wallet_id=wid+1,tag="missing").items():
+        assert (await client.post(url,json={**filters,name:value},headers=a)).json()["totals"]==[]
+    csv_file=await client.post(path.format("csv"),json=filters,headers=a)
+    assert "23,12" in csv_file.text and "46,24" not in csv_file.text and "FLIGHT" not in csv_file.text

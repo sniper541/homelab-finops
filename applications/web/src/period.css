@@ -83,3 +83,9 @@
 .calendar-board>div+div button { display:flex; flex-wrap:wrap; width:100%; justify-content:space-between; padding:14px; margin:9px 0; gap:6px }
 .calendar-board>div+div b { color:#ffbe8e }
 @media(max-width:850px) { .calendar-board { grid-template-columns:minmax(0,1fr); gap:16px } }
+
+.report-filters { margin:16px 0; font-size:14px }
+.report-filters summary { color:#88d9bf; cursor:pointer; padding:8px 0 }
+.report-filters form { display:flex; flex-wrap:wrap; align-items:end; gap:12px; margin:10px 0 }
+.report-filters label { flex:1 1 155px; min-width:0; color:var(--muted); font-size:13px }
+.report-filters select,.report-filters input { display:block; width:100%; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); font:inherit; border-radius:10px; padding:10px; margin-top:5px }

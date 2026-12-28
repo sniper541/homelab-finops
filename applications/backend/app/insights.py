@@ -7,7 +7,7 @@ def money(n):
     return format(n, ".2f")
 
 
-def collect(db, uid, zone, period, start, end, lower, upper, span):
+def collect(db, uid, zone, period, start, end, lower, upper, span, criteria):
     today = db.execute("SELECT (now() AT TIME ZONE %s)::date",(zone,)).fetchone()[0]
     prior = None
     if start:
@@ -26,6 +26,14 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
                    t.occurred_at >= %(lower)s::timestamptz AS active
             FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
             WHERE t.user_id=%(uid)s AND t.deleted_at IS NULL
+              AND (%(wallet_id)s::bigint IS NULL OR t.wallet_id=%(wallet_id)s)
+              AND (%(category_id)s::bigint IS NULL OR t.category_id=%(category_id)s)
+              AND (%(currency)s::text IS NULL OR t.currency=%(currency)s
+                   OR (%(currency)s='legacy' AND t.currency IS NULL))
+              AND (%(kind)s::text IS NULL OR c.type=%(kind)s)
+              AND (%(tag)s::text IS NULL OR EXISTS (
+                  SELECT 1 FROM transaction_tags tt JOIN tags g ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
+                  WHERE tt.transaction_id=t.id AND tt.user_id=t.user_id AND lower(g.name)=lower(%(tag)s)))
               AND t.occurred_at >= coalesce(%(prior)s::date::timestamp AT TIME ZONE %(zone)s,
                                             %(lower)s::timestamptz)
               AND t.occurred_at < %(upper)s::timestamptz
@@ -47,7 +55,7 @@ def collect(db, uid, zone, period, start, end, lower, upper, span):
         SELECT currency,active,type,name,bucket,level,total,largest,first_day,elapsed,n,cid
         FROM ranks WHERE level=3 OR (active AND ((level=1 AND pos<=5) OR (level=2 AND pos<=36)))
         ORDER BY currency NULLS LAST,level,total DESC,name
-    """,dict(uid=uid,zone=zone,lower=lower,upper=upper,prior=prior,step=step,today=today)).fetchall()
+    """,dict(uid=uid,zone=zone,lower=lower,upper=upper,prior=prior,step=step,today=today,**criteria)).fetchall()
     result = {}
     for currency,active,kind,name,bucket,level,total,largest,first,elapsed,n,cid in rows:
         item = result.setdefault(currency,dict(income=Decimal(0),expense=Decimal(0),count=0,

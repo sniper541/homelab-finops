@@ -162,7 +162,7 @@ function Dashboard({
           <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true"/>Счета · {accountCount}</a>
         </section>
 
-        <PeriodReport refresh={dashboard} open={openHistory} />
+        <PeriodReport categories={dashboard.categories} refresh={dashboard} open={openHistory} />
         <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
         <CategoryLibrary items={dashboard.categories} onRefresh={onRefresh}/>
         <CsvImport onRefresh={onRefresh}/>

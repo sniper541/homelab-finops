@@ -54,3 +54,14 @@ it("aligns a leap month from Thursday and ranks expenses to the cent",()=>{
   expect(html).toContain("01.02.2024 · 0,00 RUB");
   expect(html.split("Самые затратные дни")[1].split("</span>")[0]).toContain("29.02.2024");
 });
+
+import {reportRequest} from "./ReportFilters";
+it("keeps all filtered report criteria out of URLs including downloads",()=>{
+  const criteria={tag:"Private",wallet_id:17,category_id:20,currency:"RUB",kind:"income"};
+  for(const fmt of ["json","csv","xlsx"] as const){
+    const req=reportRequest(reportPath("month",""),fmt,"mock",criteria);
+    expect(req.path).toMatch(new RegExp("/reports/filtered/"+fmt+"[?]period=month$"));
+    expect(req.options.method).toBe("POST");
+    expect(req.options.body).toBe(JSON.stringify(criteria));
+  }
+});

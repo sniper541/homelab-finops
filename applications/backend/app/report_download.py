@@ -11,6 +11,8 @@ from fastapi import Response
 
 def rows(report):
     yield "FinOps", report["timezone"], str(report["start"] or "Всё время"), str(report["end"] or "")
+    if report.get("filtered"):
+        yield "Отчёт с фильтрами", "Выборка операций", "", ""
     yield "Валюта", "Показатель", "Детали", "Значение"
     for item in report["totals"]:
         code = item["currency"] or "Без валюты"

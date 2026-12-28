@@ -9,7 +9,7 @@ import "./history.css";
 
 import type {Selection} from "./PeriodReport";
 
-type Filter = {category_id?:number; currency?:string; start?:string; end?:string; deleted: boolean; offset: number; kind: string; search: string; tag?:string; order?:string };
+type Filter = {wallet_id?:number;category_id?:number; currency?:string; start?:string; end?:string; deleted: boolean; offset: number; kind: string; search: string; tag?:string; order?:string };
 const initial = { deleted: false, offset: 0, kind: "", search: "" };
 const pageSize = 8;
 const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -156,7 +156,7 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
       <span>{selection.start?selection.start+" — "+selection.end:"Всё время"}</span>
       <button className="ghost-button" disabled={saving} onClick={()=>select({...initial})}>Сбросить фильтры</button>
     </div>}
-    {filter && <form className="history-tools" key={String(deleted)+"-"+filter.category_id+"-"+filter.currency+"-"+filter.start} onSubmit={event => {
+    {filter && <form className="history-tools" key={String(deleted)+"-"+filter.category_id+"-"+filter.currency+"-"+filter.start+"-"+selection?.tag+"-"+selection?.wallet_id} onSubmit={event => {
       event.preventDefault();
       if (saving) return;
       const data = new FormData(event.currentTarget);

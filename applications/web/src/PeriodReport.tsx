@@ -1,3 +1,5 @@
+import {ReportFilters,reportRequest,type Applied,type Criteria} from "./ReportFilters";
+import type { Category } from "./domain";
 import { useState, useEffect, useRef } from "react";
 import { CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight } from "lucide-react";
 import { getAccessToken } from "./auth";
@@ -14,7 +16,7 @@ type Total = {
   groups?:{id?:number;name:string;type:"income"|"expense";amount:string}[];
   points?:Point[];step?:"month"|"day"|"year";
 };
-type Report = {start:string|null; end:string|null; timezone:string; totals:Total[]};
+type Report = {summary?:string;start:string|null; end:string|null; timezone:string; totals:Total[]};
 
 export function reportPath(period:Period, date:string, through="") {
   const params=new URLSearchParams({period});
@@ -25,7 +27,7 @@ export function reportPath(period:Period, date:string, through="") {
 
 const day=(date:string)=>date.split("-").reverse().join(".");
 
-export type Selection = {category_id:number; name:string; kind:string; currency:string; start?:string; end?:string};
+export type Selection = {wallet_id?:number;tag?:string;category_id:number; name:string; kind:string; currency:string; start?:string; end?:string};
 type Drill = (choice:Selection)=>void;
 function SpendingCalendar({row,start,end}:{row:Total;start:string;end:string}) {
   const [picked,select]=useState<string>();
@@ -155,6 +157,7 @@ export function PrintReport({data}:{data:Report}) {
   return <article className="print-report">
     <h1>FinOps · Отчёт о движении денег</h1>
     <p>{data.start?day(data.start):"Всё время"}{data.end && " — "+day(data.end)} · {data.timezone}</p>
+    {data.summary && <p>Фильтры · {data.summary}</p>}
     <p>Без переводов и удалённых операций. До пяти категорий каждого типа и 36 последних активных интервалов.</p>
     {!data.totals.length && <p>За этот период операций нет.</p>}
     {data.totals.map(r=><section key={r.currency??"legacy"}>
@@ -176,7 +179,7 @@ export function PrintReport({data}:{data:Report}) {
   </article>;
 }
 
-function Exports({url}:{url:string}) {
+function Exports({url,criteria}:{url:string;criteria?:Criteria}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
   const active=useRef<AbortController|null>(null);
@@ -189,8 +192,9 @@ function Exports({url}:{url:string}) {
     setError(false);
     try {
       const token=await getAccessToken();
-      const response=await fetch(url.replace("/reports/period?","/reports/export/"+format+"?"),{
-        signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error",headers:{Authorization:"Bearer "+token}});
+      const {path,options}=reportRequest(url,format,token,criteria);
+      const response=await fetch(path,{...options,
+        signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error"});
       const mime=format==="csv"?"text/csv":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       if(!response.ok || response.headers.get("content-type")?.split(";")[0]!==mime) throw new Error();
       const blob=await response.blob();
@@ -217,7 +221,8 @@ function Exports({url}:{url:string}) {
   </div>;
 }
 
-export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}) {
+export default function PeriodReport({refresh,open,categories=[]}:{refresh:object;open?:Drill;categories?:Category[]}) {
+  const [filters,apply]=useState<Applied>();
   const [period,choose]=useState<Period>("month");
   const [on,setOn]=useState("");
   const [through,setThrough]=useState("");
@@ -233,15 +238,15 @@ export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}
     if(invalid) return;
     async function read() {
       const token=await getAccessToken();
-      const response=await fetch(reportPath(period,on,through)+"&details=true",{signal,cache:"no-store",redirect:"error",
-        headers:{Authorization:"Bearer "+token}});
+      const {path,options}=reportRequest(reportPath(period,on,through),"json",token,filters?.criteria);
+      const response=await fetch(path,{...options,signal,cache:"no-store",redirect:"error",credentials:"omit"});
       if(!response.ok) throw new Error();
       const report=await response.json();
-      if(!signal.aborted)setData(report);
+      if(!signal.aborted)setData({...report,summary:filters?.summary});
     }
     read().catch(()=>{if(!signal.aborted)setFailed(true)});
     return ()=>controller.abort();
-  },[period,on,through,attempt,refresh,invalid]);
+  },[period,on,through,attempt,refresh,invalid,filters]);
   return <section className="period-report" id="reports" aria-labelledby="period-heading">
     <div className="period-toolbar">
       <h2 id="period-heading"><ChartNoAxesCombined aria-hidden="true"/>Аналитика</h2>
@@ -255,13 +260,15 @@ export default function PeriodReport({refresh,open}:{refresh:object;open?:Drill}
         value={through} onChange={e=>setThrough(e.currentTarget.value)}/></label>}
       {on && period!=="range" && period!=="all" && <button className="ghost-button" onClick={()=>setOn("")}>Сегодня</button>}
     </div>
+    <ReportFilters current={filters} categories={categories} apply={value=>{setData(undefined);apply(value);retry(n=>n+1)}}/>
     <div aria-live="polite">
       {invalid?<p>Укажите начало и конец периода по порядку.</p>:failed?<p role="alert">Не удалось загрузить отчёт. <button className="ghost-button"
-        onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data} open={open}/>:<p>Загружаем отчёт…</p>}
+        onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data} open={open?choice=>open({...choice,
+          wallet_id:filters?.criteria.wallet_id,tag:filters?.criteria.tag}):undefined}/>:<p>Загружаем отчёт…</p>}
     </div>
     <small>Без переводов и корзины. Валюты разделены. Среднее по календарным дням, включая сегодняшний день для текущего периода. Прогноз по текущему темпу расходов.</small>
     {data && !invalid && <>
-      <Exports key={reportPath(period,on,through)} url={reportPath(period,data.start??"",data.end??"")}/>
+      <Exports criteria={filters?.criteria} key={reportPath(period,on,through)} url={reportPath(period,data.start??"",data.end??"")}/>
       <PrintReport data={data}/>
     </>}
   </section>

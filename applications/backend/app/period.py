@@ -4,11 +4,22 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
+from pydantic import BaseModel, Field
+
+from app.tags import clean_tags
 from app.database import get_connection
 from app.insights import collect
 from app.report_download import download
 
 Period = Literal["day", "week", "month", "quarter", "half", "year", "range", "all"]
+
+
+class Filters(BaseModel, extra="forbid", strict=True):
+    currency: str | None = Field(default=None, pattern=r"^([A-Z]{3}|legacy)$")
+    tag: str | None = Field(default=None, max_length=64)
+    kind: Literal["income","expense"] | None = None
+    wallet_id: int | None = Field(default=None, gt=0, le=2**63-1)
+    category_id: int | None = Field(default=None, gt=0, le=2**63-1)
 
 
 def period_router(identity, *, downloads=False):
@@ -18,6 +29,9 @@ def period_router(identity, *, downloads=False):
     def report(response: Response, period: Period,
                details: bool = False, previous: bool = False, through: date | None = None,
                on: date | None = None, user=Depends(identity)):
+        return snapshot(response, period, on, through, user, details, previous, Filters())
+
+    def snapshot(response, period, on, through, user, details, previous, filters):
         response.headers["Cache-Control"] = "private, no-store"
         if on and not 1900 <= on.year <= 9998:
             raise HTTPException(422, "Date outside report range")
@@ -62,7 +76,11 @@ def period_router(identity, *, downloads=False):
                 start = end = None
                 lower, upper = "-infinity", "infinity"
             if details:
-                totals = collect(db,uid,zone,period,start,end,lower,upper,span)
+                criteria = filters.model_dump()
+                if filters.tag is not None:
+                    criteria["tag"] = clean_tags([filters.tag])[0]
+                db.execute("SELECT set_config('finops.user_id',%s,true)", (str(uid),))
+                totals = collect(db,uid,zone,period,start,end,lower,upper,span,criteria)
                 return dict(period=period,timezone=zone,start=start,end=end,totals=totals)
             rows = db.execute("""
                 SELECT t.currency, count(*),
@@ -80,6 +98,13 @@ def period_router(identity, *, downloads=False):
                           for currency,count,income,expense in rows]}
 
     if downloads:
+        @router.post("/reports/filtered/{fmt}")
+        def filtered(fmt: Literal["json","csv","xlsx"], filters: Filters, period: Period, response: Response,
+                     on: date | None = None, through: date | None = None, user=Depends(identity)):
+            data = snapshot(response, period, on, through, user, True, False, filters)
+            data["filtered"] = True
+            return data if fmt == "json" else download(data, fmt)
+
         @router.get("/reports/export/{fmt}", response_class=Response)
         def export(fmt: Literal["csv", "xlsx"], period: Period, response: Response,
                    on: date | None = None, through: date | None = None, user=Depends(identity)):
