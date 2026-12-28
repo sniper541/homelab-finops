@@ -8,18 +8,18 @@
 - Последняя GitOps ревизия: `206b715` (автообновление image tags для коммита `0d0e234`). Backend/Web CI, Security, Telegram integration успешны; `finops-api`, `finops-web`, `finops-bot` Synced/Healthy. Новый API/Web образ развернут.
 - Audit log требует Owner, свежую MFA и подтверждённую пару; ответ ограничен event ID, actor ID, действием, временем и результатом. Миграция `a62401ed9b42` разрешает чтение только этих колонок.
 - DAU/WAU/MAU считаются для активных web-профилей по времени последней принятой аутентификации клиента `finops-web` в rolling окнах 24 часа, 7 и 30 дней. Timestamp обновляется не чаще раза в 5 минут, без истории активности и без финансовых данных. Миграция `a62501ed9b42` добавляет поле и точечные права.
-- Финальные CI: Backend 116 passed; Web 77 passed и production build; Security/Trivy и Telegram integration успешны. Production сейчас: API 2/2 Ready на образе `0d0e234`; read-only проверка подтвердила отсутствие `users.last_activity_at`, поэтому аутентифицированные API-запросы, читающие эту колонку, могут завершаться ошибкой. Миграции `a62401ed9b42`/`a62501ed9b42` ещё не применены; GitOps health их не проверяет.
+- Финальные CI: Backend 116 passed; Web 77 passed и production build; Security/Trivy и Telegram integration успешны. API остаётся 2/2 Ready на образе `0d0e234`. Одноразовый Alembic Job завершил `a62401ed9b42` и `a62501ed9b42` с exit 0. Runtime metadata подтвердила новую колонку и разрешённые grants; table-wide audit SELECT и SELECT для request_id запрещены. За последние 10 минут в API-логах нет UndefinedColumn.
 
 ## Осталось и продолжение
 
-1. После отдельного разрешения применить `a62401ed9b42` и `a62501ed9b42` через выделенную authorized migration identity; затем проверить schema grants, authenticated API и Owner-сеанс с актуальной MFA.
+1. Проверить из пользовательской Web-сессии вход с актуальной MFA, подтверждённую пару и доступ к Owner-панели. Полный Owner flow не подтверждён только проверкой схемы.
 2. После запуска учитывать, что MAU наберёт окно постепенно: исторических отметок активности нет. Боты и отключённые профили не считаются активными.
 3. Завершить остальные функции этапа 26: ошибки и интеграции, активность Telegram, управление доступом/регистрацией/уведомлениями, backup-статус и ссылки.
 4. Затем пройти этапы 27–32. Почтовый сервер, DNS почты и восстановление по email отложены до финала по решению владельца.
 
 ## Блокеры и ограничения
 
-- Runtime role не имеет DDL, в manifests нет migration job/init-container, `finops_migrator` отсутствует. Нужен authorized migration user; не запускать DDL под runtime ролью и не использовать bootstrap credentials без отдельного подтверждения.
+- Миграции не запускаются автоматически. Dedicated `finops_migrator` пока отсутствует; выполненный разовый Job использовал обязательную Vault injection и только согласованный bootstrap/admin secret. Для следующих миграций нужен задокументированный безопасный запуск или отдельная ограниченная Vault migration role.
 - Перед выдачей полномочий подтверждать реальные MFA claims, привязку и ограниченную область Vault. Не считать Owner активированным по одному факту входа.
 - Сохранять минимальные права, приватность audit log и архитектуру Git → GitHub → Argo CD → Kubernetes.
 
