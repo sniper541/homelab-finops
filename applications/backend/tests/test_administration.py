@@ -63,6 +63,47 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
     assert (await client.get("/admin/pair",headers=owner)).status_code==403
 
 
+
+@pytest.mark.anyio
+async def test_owner_status_is_bounded_and_fails_unknown(client,users,issue_token,tmp_path,monkeypatch):
+    pin=tmp_path/"approved"
+    monkeypatch.setattr(admin,"OWNER_PIN",pin)
+    now=int(time.time())
+    def session(role="finops-owner",**overrides):
+        claims=dict(resource_access={"finops-api":{"roles":[role]}},acr="2",amr=["pwd","otp"],auth_time=now)
+        claims.update(overrides)
+        return {"Authorization":"Bearer "+issue_token(users[0]["sub"],**claims)}
+    pair=await client.get("/admin/pair",headers=session(role="user"))
+    pin.write_text(pair.json()["code"])
+    assert (await client.get("/admin/status")).status_code==401
+    assert (await client.get("/admin/status",headers=session(role="finops-admin"))).status_code==403
+
+    def metrics(query):
+        if "deployment=\"finops-api\"" in query:
+            return 2
+        if "deployment=\"finops-bot\"" in query:
+            return 1
+        if query=="min(pg_up)":
+            return 1
+        if "finops_http_requests_total" in query:
+            return 3
+        return None
+    monkeypatch.setattr(admin,"prometheus_value",metrics)
+    result=await client.get("/admin/status",headers=session())
+    assert result.status_code==200 and "no-store" in result.headers["cache-control"]
+    assert result.json()=={"monitoring":"available","api":"healthy","telegram_bot":"healthy",
+                           "postgresql":"healthy","api_5xx_5m":3}
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.status' AND result='allowed'",
+                          (users[0]["id"],)).fetchone()[0]==1
+
+    monkeypatch.setattr(admin,"prometheus_value",lambda query:None)
+    partial=await client.get("/admin/status",headers=session())
+    assert partial.status_code==200
+    assert partial.json()=={"monitoring":"partial","api":"unknown","telegram_bot":"unknown",
+                            "postgresql":"unknown","api_5xx_5m":None}
+
+
 @pytest.mark.anyio
 async def test_activity_is_web_only_and_throttled(client,users,issue_token):
     def headers(azp="finops-web"):
