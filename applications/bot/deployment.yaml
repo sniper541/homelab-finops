@@ -71,7 +71,7 @@ spec:
 
       containers:
         - name: finops-bot
-          image: ghcr.io/sniper541/homelab-finops/finops-bot:867299242eb274f78e1c87aee5b53304a5bc9c8a
+          image: ghcr.io/sniper541/homelab-finops/finops-bot:d386469e5c7b0f633ae8b2c8ef4b9cf8e54231ae
           imagePullPolicy: Always
 
           command:
