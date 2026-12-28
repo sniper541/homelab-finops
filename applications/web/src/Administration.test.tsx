@@ -6,6 +6,7 @@ import Administration,{Counters} from "./Administration";
 it("hides admin actions and does not render a pair by default",()=>{
   const html=renderToStaticMarkup(<Administration/>);
   expect(html).toContain("Показать код пары");
+  expect(html).toContain("Проверить текущий вход");
   expect(html).not.toContain("Открыть сводку");
   expect(html).not.toContain("<code");
 });

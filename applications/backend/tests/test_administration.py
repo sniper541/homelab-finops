@@ -39,3 +39,22 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
         db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s",(users[0]["id"],))
     assert (await client.get(url,headers=owner)).status_code==403
     assert (await client.get("/admin/pair",headers=owner)).status_code==403
+
+
+@pytest.mark.anyio
+async def test_mfa_preflight_grants_no_access(client,users,issue_token):
+    url="/admin/session-check"
+    assert (await client.get(url)).status_code==401
+    now=int(time.time())
+    def session(**overrides):
+        claims=dict(auth_time=now,acr="2",amr=["pwd","otp"])
+        claims.update(overrides)
+        return {"Authorization":"Bearer "+issue_token(users[0]["sub"],**claims)}
+    for change in (dict(azp="finops-bot"),dict(act={}),dict(azp="other")):
+        assert (await client.get(url,headers=session(**change))).status_code==403
+    for change in (dict(amr=None),dict(amr=["otp"]),dict(amr=["pwd"]),dict(acr="1"),
+                   dict(auth_time=now-301),dict(auth_time=now+120),dict(auth_time=None)):
+        assert (await client.get(url,headers=session(**change))).json()=={"recent_mfa":False}
+    result=await client.get(url,headers=session())
+    assert result.json()=={"recent_mfa":True} and "no-store" in result.headers["cache-control"]
+    assert (await client.get("/admin/summary",headers=session())).status_code==403

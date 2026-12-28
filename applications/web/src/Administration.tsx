@@ -23,36 +23,42 @@ export default function Administration(){
   const [code,show]=useState("");
   const [counts,setCounts]=useState<Counts>();
   const [failed,fail]=useState(false);
+  const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
-    if(!code&&!counts)return;
-    const hide=()=>{show("");setCounts(undefined)};
+    if(!code&&!counts&&verified===undefined)return;
+    const hide=()=>{show("");setCounts(undefined);verify(undefined)};
     const timer=setTimeout(hide,120000);
     window.addEventListener("pagehide",hide);
     return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",hide)};
-  },[code,counts]);
-  async function request(target:"pair"|"summary"){
+  },[code,counts,verified]);
+  async function request(target:"pair"|"summary"|"session-check"){
     const controller=new AbortController();
     pending.current=controller;
-    wait(true);fail(false);
+    wait(true);fail(false);verify(undefined);
     try {
       const result=await ledgerRequest("/admin/"+target,{signal:controller.signal});
       if(controller.signal.aborted)return;
-      if(target==="summary")setCounts(result);
+      if(target==="session-check")verify(result.recent_mfa===true);
+      else if(target==="summary")setCounts(result);
       else if(typeof result.code==="string" && /^[0-9a-f]{64}$/.test(result.code))show(result.code);
       else fail(true);
     } catch { if(!controller.signal.aborted)fail(true) }
     finally { if(!controller.signal.aborted)wait(false) }
   }
   return <details onToggle={e=>{
-    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);fail(false)}
+    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);verify(undefined);fail(false)}
   }}>
     <summary>Проверка привязки</summary>
     <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
     {code||counts?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
+      <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
+      {verified!==undefined && <p role="status">{verified
+        ?"На момент проверки подтверждены пароль и одноразовый код. Права доступа проверяются отдельно."
+        :"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."}</p>}
       {keycloak.hasResourceRole?.("finops-owner","finops-api") && <button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button>}
     </>}

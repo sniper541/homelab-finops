@@ -18,6 +18,22 @@ def pair_code(sub, telegram_id):
     return sha256(f"finops-owner-v1|{KEYCLOAK_ISSUER}|{sub}|{telegram_id}".encode()).hexdigest()
 
 
+def recent_mfa(claims):
+    methods = claims.get("amr")
+    when = claims.get("auth_time")
+    return (claims.get("acr") == "2" and isinstance(methods, list)
+            and "pwd" in methods and "otp" in methods
+            and type(when) is int and 0 <= time()-when <= 300)
+
+
+@router.get("/session-check")
+def session_check(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+    if claims.get("azp") != "finops-web" or "act" in claims or not user["telegram_id"]:
+        raise HTTPException(403,"Linked web session required")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"recent_mfa": recent_mfa(claims)}
+
+
 def may_read_summary(claims, user):
     if (claims.get("azp") != "finops-web" or claims.get("sub") != str(user["keycloak_sub"])
             or not user["telegram_id"] or "act" in claims):
@@ -27,11 +43,7 @@ def may_read_summary(claims, user):
     roles = client.get("roles") if isinstance(client, dict) else None
     if not isinstance(roles, list) or "finops-owner" not in roles or "telegram-bot" in roles:
         return False
-    methods = claims.get("amr")
-    when = claims.get("auth_time")
-    if (claims.get("acr") != "2" or not isinstance(methods, list)
-            or "pwd" not in methods or "otp" not in methods
-            or type(when) is not int or not 0 <= time()-when <= 300):
+    if not recent_mfa(claims):
         return False
     try:
         approved = OWNER_PIN.read_bytes().strip()
