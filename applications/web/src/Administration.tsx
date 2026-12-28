@@ -80,6 +80,8 @@ export default function Administration(){
     <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
     {code||counts||audit?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
+      <p>Для нового подтверждения нажмите кнопку ниже, войдите с паролем и одноразовым кодом, затем проверьте результат после возврата.</p>
+      <button type="button" className="ghost-button" onClick={()=>{fail(false);void keycloak.login({prompt:"login",maxAge:0,acr:{values:["2"],essential:true}}).catch(()=>fail(true))}}>Войти с подтверждением MFA</button>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified
         ?"На момент проверки подтверждены пароль и одноразовый код. Права доступа проверяются отдельно."

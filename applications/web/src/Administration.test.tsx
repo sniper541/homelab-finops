@@ -1,12 +1,13 @@
 import {expect,it,vi} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
-const auth=vi.hoisted(()=>({hasResourceRole:vi.fn(()=>false)}));
-vi.mock("./auth",()=>({keycloak:{hasResourceRole:auth.hasResourceRole}}));
+const auth=vi.hoisted(()=>({hasResourceRole:vi.fn(()=>false),login:vi.fn()}));
+vi.mock("./auth",()=>({keycloak:{hasResourceRole:auth.hasResourceRole,login:auth.login}}));
 import Administration,{Counters} from "./Administration";
 
 it("hides admin actions and does not render a pair by default",()=>{
   const html=renderToStaticMarkup(<Administration/>);
   expect(html).toContain("Показать код пары");
+  expect(html).toContain("Войти с подтверждением MFA");
   expect(html).toContain("Проверить текущий вход");
   expect(html).not.toContain("Открыть сводку");
   expect(html).not.toContain("Открыть журнал аудита");

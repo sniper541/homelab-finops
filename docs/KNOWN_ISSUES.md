@@ -50,5 +50,10 @@ Telegram. Для ввода доступны первые 200 активных �
 ### Этап 26 · DAU/WAU/MAU
 Ветка `codex/stage26-admin-audit` добавляет одно последнее время web-активности, без исторического журнала. Пока не опубликовано, метрики недоступны в рабочем приложении; после rollout окна на 7 и 30 дней заполнятся постепенно. Исторический backfill невозможен и не планируется.
 
+### 28.12.2026 · этап 26 · Owner MFA и Vault pin
+Проверка `/admin/session-check` остаётся закрытой, пока токен не содержит `acr=2`, `amr` со значениями `pwd` и `otp`, и `auth_time` не старше 300 секунд. Обычный повторный вход сам по себе этих claims не гарантирует: в `applications/keycloak/configure_realm.py` пока нет настройки step-up/LoA и MFA claim mapper. Web ранее только проверял claims и не инициировал повторную аутентификацию; добавлен отдельный запрос нового входа с `prompt=login`, `maxAge=0` и ACR level 2. Требуется настроить и проверить realm фактическим токеном; запрос ACR со стороны клиента сам по себе не является enforcement.
+
+`applications/backend/deployment.yaml` не доставляет `/vault/secrets/finops-owner.sha256`, а репозиторий не задаёт отдельный approved-owner KV path/policy. Candidate secret не монтировать. До отдельной Vault policy на один одобренный hash, доставки в API с отсутствующим значением по умолчанию и подтверждения реальной пары Owner остаётся закрыт.
+
 ### 28.12.2026 · этап 26 · отдельный запуск Alembic
 Коммиты `a45d089`/`57b6160` развернули API/Web, но Alembic не запускается автоматически при rollout. 2026-12-28 миграции `a62401ed9b42` и `a62501ed9b42` применены отдельным Job после явного согласия владельца. Pod прошёл обязательную Vault admission injection; Alembic завершился с exit 0. Runtime metadata подтвердила колонку и точечные права на audit/activity; table-wide audit SELECT и request_id SELECT отсутствуют. API 2/2 Ready, за последние 10 минут UndefinedColumn в логах не найден. Runtime role остаётся без DDL, отдельной роли `finops_migrator` нет. Для будущих релизов нужен документированный одноразовый migration flow или отдельная ограниченная Vault role; не запускать DDL под runtime ролью и не менять alembic_version вручную.
