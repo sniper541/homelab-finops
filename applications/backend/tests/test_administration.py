@@ -88,7 +88,8 @@ async def test_owner_status_is_bounded_and_fails_unknown(client,users,issue_toke
         if "finops_http_requests_total" in query:
             return 3
         if "finops_bot_authenticated_api_requests_total" in query:
-            return 7
+            assert "or vector" not in query
+            return 7.03
         return None
     monkeypatch.setattr(admin,"prometheus_value",metrics)
     result=await client.get("/admin/status",headers=session())
@@ -98,6 +99,13 @@ async def test_owner_status_is_bounded_and_fails_unknown(client,users,issue_toke
     with get_connection() as db:
         assert db.execute("SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.status' AND result='allowed'",
                           (users[0]["id"],)).fetchone()[0]==1
+
+    for sample in (None, 0, float("nan")):
+        monkeypatch.setattr(admin,"prometheus_value",
+                            lambda q: sample if "finops_bot_authenticated" in q else metrics(q))
+        data=(await client.get("/admin/status",headers=session())).json()
+        assert data["telegram_bot_requests_5m"] == (0 if sample == 0 else None)
+        assert data["monitoring"] == ("available" if sample == 0 else "partial")
 
     monkeypatch.setattr(admin,"prometheus_value",lambda query:None)
     partial=await client.get("/admin/status",headers=session())

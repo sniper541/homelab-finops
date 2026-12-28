@@ -1,5 +1,6 @@
 """Private administrative counters. No provisioning, impersonation or ledger access."""
 import json
+from math import isfinite
 import os
 from hashlib import sha256
 from urllib.parse import urlencode
@@ -101,13 +102,15 @@ def status(response: Response, claims=Depends(verify_access_token), user=Depends
     api_errors = prometheus_value(
         'sum(increase(finops_http_requests_total{status=~"5.."}[5m])) or vector(0)')
     bot_activity = prometheus_value(
-        "sum(increase(finops_bot_authenticated_api_requests_total[5m])) or vector(0)")
+        "sum(increase(finops_bot_authenticated_api_requests_total[5m]))")
+    if bot_activity is not None and (not isfinite(bot_activity) or bot_activity < 0):
+        bot_activity = None
     values = (api_replicas, bot_replicas, postgres_up, api_errors, bot_activity)
     return {
         "monitoring": "available" if all(value is not None for value in values) else "partial",
         "api": integration_state(api_replicas),
         "telegram_bot": integration_state(bot_replicas),
-        "telegram_bot_requests_5m": None if bot_activity is None else round(bot_activity, 2),
+        "telegram_bot_requests_5m": None if bot_activity is None else round(bot_activity),
         "postgresql": integration_state(postgres_up),
         "api_5xx_5m": None if api_errors is None else round(api_errors, 2),
     }
