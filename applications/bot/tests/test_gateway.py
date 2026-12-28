@@ -170,3 +170,15 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         api.assert_awaited_once_with("GET","/reports/period",telegram_id=1,params={"period":"month"})
         self.assertIn("операций нет",msg.reply_text.await_args.args[0])
         self.assertTrue(msg.reply_text.await_args.kwargs["protect_content"])
+
+
+class ReminderTests(unittest.TestCase):
+    def test_due_and_budget_only(self):
+        item = dict(due=True,available=False,next_due="2024-01-31",type="expense",name="Demo",amount="2.00")
+        rows = main.reminder_lines(dict(rules=[item,dict(item,due=False)],
+            budgets=[dict(state="over",remaining="-1.01",name=None),
+                     dict(state="near",remaining="0.10",name="Demo"),dict(state="ok")]))
+        self.assertEqual(len(rows),3)
+        self.assertIn("проверьте счёт",rows[0])
+        self.assertIn("превышение 1.01",rows[1])
+        self.assertIn("осталось 0.10",rows[2])

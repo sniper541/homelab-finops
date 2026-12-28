@@ -64,6 +64,7 @@ def main_menu():
             ],
             [InlineKeyboardButton("🔄 Перевод", callback_data="transfer"),
              InlineKeyboardButton("❓ Помощь", callback_data="help")],
+            [InlineKeyboardButton("🔔 Напоминания", callback_data="reminders:0")],
             [InlineKeyboardButton("🎯 Планы", callback_data="plans"),
              InlineKeyboardButton("🚀 Начало", callback_data="setup")],
             [
@@ -524,6 +525,49 @@ async def setup(update, context):
     return await onboarding.setup(update, context, api_request, acknowledge, parse_amount, main_menu)
 
 
+def reminder_lines(plans):
+    rows = []
+    for rule in plans["rules"]:
+        if not rule["due"]:
+            continue
+        title = "Расход" if rule["type"]=="expense" else "Доход"
+        status = "к подтверждению" if rule["available"] else "проверьте счёт и категорию"
+        rows.append(f"{rule['next_due']} · {title} · {rule['name'][:50]} · {rule['amount']} RUB · {status}")
+    for budget in plans["budgets"]:
+        if budget["state"] not in ("near","over"):
+            continue
+        name = budget["name"] or "Все расходы"
+        remaining = Decimal(budget["remaining"])
+        status = "превышение" if remaining<0 else "осталось"
+        rows.append(f"Лимит · {name[:50]} · {status} {abs(remaining):.2f} RUB")
+    return rows
+
+
+async def reminders(update, context):
+    query = update.callback_query
+    if query:
+        await acknowledge(query)
+    offset = int(query.data.partition(":")[2]) if query else 0
+    try:
+        result = await api_request("GET","/plans",telegram_id=update.effective_user.id)
+        rows = reminder_lines(result)
+        if offset>=len(rows) or offset%6:
+            offset = 0
+        lines = [f"Напоминания · {len(rows)}", *rows[offset:offset+6]]
+        if not rows:
+            lines.append("Нет наступивших платежей или предупреждений о лимитах.")
+        lines.append("Списаний не было. Подтверждение в приложении.")
+        nav = [InlineKeyboardButton(label,callback_data=f"reminders:{pos}")
+               for label,pos in (("←",offset-6),("→",offset+6)) if 0<=pos<len(rows)]
+        buttons = [nav] if nav else []
+        buttons.append([InlineKeyboardButton("Открыть FinOps",url="https://app.sniper541.com/"),
+                        InlineKeyboardButton("Планы",callback_data="plans")])
+        await update.effective_message.reply_text("\n\n".join(lines),protect_content=True,
+            disable_web_page_preview=True,reply_markup=InlineKeyboardMarkup(buttons))
+    except (httpx.HTTPError,RuntimeError,KeyError,ValueError):
+        await update.effective_message.reply_text("Повторите /reminders позже.")
+
+
 async def plans(update, context):
     if update.callback_query:
         await acknowledge(update.callback_query)
@@ -537,7 +581,11 @@ async def plans(update, context):
             lines.append(f"\n{title} · {len(rows)}")
             for row in rows[:5]:
                 name = row["name"] or "Все расходы"
-                lines.append(f"{name[:50]} · {row[left]} / {row[right]}")
+                progress = ""
+                if key in ("goals","budgets") and Decimal(row[right])>0:
+                    ratio = Decimal(row[left])*100/Decimal(row[right])
+                    progress = f" · {ratio:.1f}%"
+                lines.append(f"{name[:50]} · {row[left]} / {row[right]}{progress}")
         lines.append("\nДо пяти строк в разделе. Управление и подтверждение в приложении.")
         text = "\n".join(lines)
     except (httpx.HTTPError, RuntimeError, KeyError):
@@ -681,7 +729,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await acknowledge(update.callback_query)
     await update.effective_message.reply_text(
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
-        "/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/reminders — платежи и лимиты\n/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
         "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
@@ -798,6 +846,8 @@ def build(worker):
 
     application.add_handler(transaction_handler)
     application.add_handler(CallbackQueryHandler(stale, pattern="^(init:|setup_(cash|defaults)$)"))
+    application.add_handler(CommandHandler("reminders", reminders))
+    application.add_handler(CallbackQueryHandler(reminders, pattern=r"^reminders:[0-9]{1,8}$"))
     application.add_handler(CommandHandler("plans", plans))
     application.add_handler(CallbackQueryHandler(plans, pattern="^plans$"))
     application.add_handler(CallbackQueryHandler(stale, pattern="^(save|discard|wallet|category|page):"))

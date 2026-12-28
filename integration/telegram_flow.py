@@ -290,6 +290,16 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         await dispatch(408,"/cancel")
         assert len(await balances())==3
 
+        await dispatch(510,"/reminders")
+        assert "Напоминания · 0" in replies[-1]
+        scheduled = dict(wallet_id=rows[0]["wallet_id"],category_id=rows[0]["category"]["id"],
+                         amount="2.00",cadence="month",first_due="2024-01-31")
+        original_balances = await balances()
+        assert (await client.post("/plans/rules",headers={**owner,"Idempotency-Key":str(uuid.uuid4())},json=scheduled)).status_code==200
+        await dispatch(511,"reminders:0",True)
+        assert "к подтверждению" in replies[-1] and "2024-01-31" in replies[-1]
+        assert await balances()==original_balances
+
         # A separate synthetic Telegram-only account, never the existing owner.
         import time
         from app.database import get_connection
