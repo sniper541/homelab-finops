@@ -6,7 +6,7 @@ type Counts={users:number;enabled:number;new_7d:number;transactions:number;dau:n
   registrations_utc:{day:string;count:number}[]};
 type AuditItem={event_id:number;actor_id:number|null;action:string;occurred_at:string;result:string};
 type AuditPage={items:AuditItem[];limit:number;before_id:number|null;next_before_id:number|null;has_more:boolean};
-type IntegrationStatus={monitoring:"available"|"partial";api:"healthy"|"down"|"unknown";telegram_bot:"healthy"|"down"|"unknown";postgresql:"healthy"|"down"|"unknown";api_5xx_5m:number|null};
+type IntegrationStatus={monitoring:"available"|"partial";api:"healthy"|"down"|"unknown";telegram_bot:"healthy"|"down"|"unknown";telegram_bot_requests_5m:number|null;postgresql:"healthy"|"down"|"unknown";api_5xx_5m:number|null};
 
 export function Counters({data}:{data:Counts}) {
   return <section aria-label="Статистика FinOps">
@@ -52,6 +52,7 @@ export function IntegrationPanel({data}:{data:IntegrationStatus}){
     <p>Мониторинг: {data.monitoring==="available"?"доступен":"частично недоступен"}</p>
     <p>API: {stateLabel(data.api)}</p>
     <p>Telegram Bot: {stateLabel(data.telegram_bot)}</p>
+    <p>Обращения Telegram Bot за 5 минут: {data.telegram_bot_requests_5m===null?"нет данных":data.telegram_bot_requests_5m}</p>
     <p>PostgreSQL: {stateLabel(data.postgresql)}</p>
     <p>Ошибки API за 5 минут: {data.api_5xx_5m===null?"нет данных":data.api_5xx_5m}</p>
   </section>;

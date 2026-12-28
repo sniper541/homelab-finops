@@ -2,7 +2,7 @@ import {expect,it,vi} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
 const auth=vi.hoisted(()=>({hasResourceRole:vi.fn(()=>false),login:vi.fn()}));
 vi.mock("./auth",()=>({keycloak:{hasResourceRole:auth.hasResourceRole,login:auth.login}}));
-import Administration,{Counters} from "./Administration";
+import Administration,{Counters,IntegrationPanel} from "./Administration";
 
 it("hides admin actions and does not render a pair by default",()=>{
   const html=renderToStaticMarkup(<Administration/>);
@@ -33,4 +33,9 @@ it("distinguishes enabled profiles from recent sign-ins and displays no ledger",
   expect(html).toContain("Включённые профили");
   expect(html).toContain("2026-01-03");
   expect(html).not.toContain("Private");
+});
+
+it("shows only aggregate Telegram Bot activity",()=>{
+  const html=renderToStaticMarkup(<IntegrationPanel data={{monitoring:"available",api:"healthy",telegram_bot:"healthy",telegram_bot_requests_5m:8,postgresql:"healthy",api_5xx_5m:0}}/>);
+  expect(html).toContain("Обращения Telegram Bot за 5 минут: 8");
 });

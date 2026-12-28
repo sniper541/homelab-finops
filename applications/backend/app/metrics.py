@@ -8,6 +8,8 @@ from prometheus_client import Counter, Gauge, Histogram, start_http_server
 from app.database import close_pool, open_pool
 
 POOL = Gauge("finops_db_pool", "Pool size, available connections and waiting requests", ["stat"])
+BOT_API_REQUESTS = Counter("finops_bot_authenticated_api_requests_total",
+                           "Requests authenticated with the Telegram bot service identity")
 
 REQUESTS = Counter("finops_http_requests_total", "Completed API requests", ["method", "route", "status"])
 DURATION = Histogram("finops_http_request_duration_seconds", "API response duration", ["method", "route"],

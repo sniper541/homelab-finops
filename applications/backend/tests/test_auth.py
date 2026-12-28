@@ -64,3 +64,13 @@ def test_realm_role_authorization():
     assert auth.require_roles('admin')(payload,user) is user
     with pytest.raises(HTTPException): auth.require_roles('admin')({'realm_access':{'roles':['user']}})
     assert auth.realm_roles({'realm_access':{'roles':'admin'}}) == frozenset()
+
+
+def test_bot_authentication_counter_ignores_invalid_service_identity():
+    before=auth.BOT_API_REQUESTS._value.get()
+    payload={"azp":auth.BOT_CLIENT_ID,"resource_access":{auth.KEYCLOAK_AUDIENCE:{"roles":["telegram-bot"]}}}
+    assert auth.require_bot(payload) is payload
+    assert auth.BOT_API_REQUESTS._value.get()==before+1
+    with pytest.raises(HTTPException):
+        auth.require_bot({"azp":auth.BOT_CLIENT_ID,"resource_access":{}})
+    assert auth.BOT_API_REQUESTS._value.get()==before+1

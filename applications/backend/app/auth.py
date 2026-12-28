@@ -9,6 +9,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
 
 from app.database import get_connection
+from app.metrics import BOT_API_REQUESTS
 
 
 KEYCLOAK_ISSUER = os.getenv(
@@ -104,6 +105,7 @@ def require_bot(payload: dict = Depends(verify_access_token)):
     roles = client.get("roles", []) if isinstance(client, dict) else []
     if payload.get("azp") != BOT_CLIENT_ID or not isinstance(roles, list) or "telegram-bot" not in roles:
         raise HTTPException(status_code=403, detail="Bot service identity required")
+    BOT_API_REQUESTS.inc()
     return payload
 
 
