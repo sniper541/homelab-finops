@@ -250,15 +250,70 @@ async def receive_amount(update, context):
     return await prepare(update, context, context.user_data["transaction_type"], amount)
 
 
-def remember(user_data, draft):
+async def persist(update, context, draft):
+    data = draft["data"].copy()
+    data["kind"] = data.pop("type", "transfer")
+    data["quick"] = draft.get("quick", False)
+    try:
+        if time.monotonic() >= draft["expires"]:
+            raise ValueError
+        await api_request("PUT", f"/draft/{draft['key']}", telegram_id=update.effective_user.id, json=data)
+    except (httpx.HTTPError, RuntimeError, ValueError):
+        context.user_data.pop("draft", None)
+        await update.effective_message.reply_text("Ввод прерван. Проверьте /resume. Операция не проведена.")
+        return ConversationHandler.END
+    return await advance(update.effective_message, draft)
+
+
+async def remove_draft(uid, key):
+    try:
+        result = await api_request("DELETE", f"/draft/{key}", telegram_id=uid)
+        return result["valid"]
+    except (httpx.HTTPError, RuntimeError, KeyError):
+        return None
+
+
+async def resume(update, context):
+    uid = update.effective_user.id
+    try:
+        saved = await api_request("GET", "/draft", telegram_id=uid)
+        if not saved or saved["seconds"] <= 0:
+            await update.message.reply_text("Активных черновиков нет. Новый ввод через /menu.")
+            return ConversationHandler.END
+        expires = time.monotonic()+saved["seconds"]
+        data = saved["body"].copy()
+        kind = data.pop("kind")
+        quick = data.pop("quick")
+        rows = await api_request("GET", "/wallets", telegram_id=uid, params={"limit":200})
+        wallets = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
+        draft = dict(data=data, key=saved["draft_key"], wallet=wallets, quick=quick,
+                     nonce=secrets.token_hex(6), expires=expires, transfer=kind=="transfer")
+        if kind != "transfer":
+            cats = await api_request("GET", "/categories", telegram_id=uid, params={"type":kind})
+            draft["category"] = {c["id"]:c["name"] for c in cats}
+            data["type"] = kind
+            draft["day"] = datetime.fromisoformat(data["occurred_at"]).strftime("%d.%m.%Y %H:%M %z")
+        if any(not draft[f] or (t in data and data[t] not in draft[f]) for t,f,_,_ in steps(draft)):
+            raise ValueError
+        if kind == "transfer" and len(wallets)<2:
+            raise ValueError
+    except (httpx.HTTPError, RuntimeError, KeyError, ValueError):
+        await update.message.reply_text("Проверьте доступность счетов и категорий. Повторите /resume или /cancel.")
+        return ConversationHandler.END
+    remember(context.user_data, draft, uid)
+    return await advance(update.message, draft)
+
+
+def remember(user_data, draft, uid):
     user_data["draft"] = draft
-    # Retain only the key in the timer, never a cancelled draft or its financial fields.
-    asyncio.get_running_loop().call_later(600, expire, user_data, draft["key"])
+    asyncio.get_running_loop().call_later(max(0,draft["expires"]-time.monotonic())+1,
+                                         expire, user_data, draft["key"], uid)
 
 
-def expire(user_data, key):
+def expire(user_data, key, uid):
     if user_data.get("draft", {}).get("key") == key:
         user_data.pop("draft")
+        asyncio.create_task(remove_draft(uid,key))
 
 
 async def prepare(update, context, kind, amount, hint=None, yesterday=False):
@@ -288,8 +343,8 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
     draft = dict(data=data, category=choices, wallet=wallets, quick=hint is not None,
                  nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600,
                  day=when.strftime("%d.%m.%Y") if yesterday else "сейчас")
-    remember(context.user_data, draft)
-    return await advance(update.effective_message, draft)
+    remember(context.user_data, draft, update.effective_user.id)
+    return await persist(update, context, draft)
 
 
 async def begin_transfer(update, context):
@@ -315,8 +370,8 @@ async def prepare_transfer(update, context, amount):
         return ConversationHandler.END
     draft = dict(data={"amount":amount}, wallet=choices, transfer=True,
                  nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600)
-    remember(context.user_data, draft)
-    return await advance(update.message, draft)
+    remember(context.user_data, draft, update.effective_user.id)
+    return await persist(update, context, draft)
 
 
 async def commit_transfer(update, draft):
@@ -401,10 +456,15 @@ async def choose(update, context):
     message = update.effective_message
     if time.monotonic() >= draft["expires"] or action == "discard":
         context.user_data.pop("draft")
-        await message.reply_text("Черновик закрыт без записи.", reply_markup=main_menu())
+        removed = await remove_draft(update.effective_user.id, draft["key"])
+        text = "Черновик закрыт без записи." if removed is not None else "Записи нет. Повторите /cancel."
+        await message.reply_text(text, reply_markup=main_menu())
         return ConversationHandler.END
     if action == "save":
         context.user_data.pop("draft")
+        if not await remove_draft(update.effective_user.id, draft["key"]):
+            await message.reply_text("Черновик недоступен. Проверьте /history и /resume.")
+            return ConversationHandler.END
         if draft.get("transfer"):
             return await commit_transfer(update, draft)
         return await commit_entry(update, draft)
@@ -417,7 +477,7 @@ async def choose(update, context):
         return None
     draft["data"][target] = index
     draft["nonce"] = secrets.token_hex(6)
-    return await advance(message, draft)
+    return await persist(update, context, draft)
 
 
 async def receive_description(update, context):
@@ -430,7 +490,7 @@ async def receive_description(update, context):
         return DESCRIPTION
     draft = context.user_data["draft"]
     draft["data"]["description"] = None if description == "-" else description
-    return await advance(update.message, draft)
+    return await persist(update, context, draft)
 
 
 async def commit_entry(update, draft):
@@ -723,7 +783,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await acknowledge(update.callback_query)
     await update.effective_message.reply_text(
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
-        "/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
         "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
@@ -736,9 +796,15 @@ async def unfinished(update, context):
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.pop("draft", None)
+    uid = update.effective_user.id
+    draft = context.user_data.pop("draft", None)
+    try:
+        key = draft["key"] if draft else (await api_request("GET","/draft",telegram_id=uid) or {}).get("draft_key")
+        ok = key is None or await remove_draft(uid, key) is not None
+    except (httpx.HTTPError, RuntimeError):
+        ok = False
     await update.message.reply_text(
-        "Операция отменена.",
+        "Операция отменена." if ok else "Ввод остановлен. Повторите /cancel для очистки черновика.",
         reply_markup=main_menu(),
     )
 
@@ -766,6 +832,7 @@ def build(worker):
 
     transaction_handler = ConversationHandler(
         entry_points=[
+            CommandHandler("resume", resume),
             MessageHandler(filters.TEXT & ~filters.COMMAND & filters.Regex(r"^[+-]?[0-9]"), quick_entry),
             CommandHandler("transfer", begin_transfer),
             CallbackQueryHandler(begin_transfer, pattern="^transfer$"),
@@ -794,6 +861,7 @@ def build(worker):
         },
         fallbacks=[
             CommandHandler("cancel", cancel),
+            CommandHandler("resume", resume),
             CommandHandler(["income","expense","transfer"], unfinished),
             CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer)$"),
             MessageHandler(filters.TEXT & ~filters.COMMAND, unfinished),

@@ -91,7 +91,21 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         await dispatch(50,"500 продукты")
         assert "Подтвердить" in replies[-1]
         old = next(b for b in buttons if b.startswith("save:"))
+        await application.shutdown()
+        mock_client = bot.httpx.AsyncClient
+        monkeypatch.setattr(bot.httpx,"AsyncClient",original)
+        worker = gateway.Worker(gateway.ORIGIN, "a"*64, httpx.MockTransport(serve))
+        application = bot.build(worker)
+        await application.initialize()
+        monkeypatch.setattr(bot.httpx,"AsyncClient",mock_client)
+        await dispatch(68,"/resume")
+        assert "Подтвердить" in replies[-1] and "Продукты" in replies[-1]
+        assert old not in buttons
+        await dispatch(69,old,True)
+        assert "устарела" in replies[-1]
         await dispatch(51,"/cancel")
+        await dispatch(70,"/resume")
+        assert "черновиков нет" in replies[-1]
         await dispatch(53,old,True)
         assert "устарела" in replies[-1]
         await dispatch(54,"-2 500,50 такси вчера")

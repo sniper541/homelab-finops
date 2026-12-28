@@ -144,11 +144,11 @@ class Tests(unittest.IsolatedAsyncioTestCase):
                    category={1:"Demo"},wallet={2:"Cash"},day="today",
                    data=dict(type="expense",amount="2.00",category_id=1,wallet_id=2))
         ctx=SimpleNamespace(user_data=dict(draft=draft))
-        with patch.object(main,"api_request",AsyncMock(side_effect=[{"id":42},[]])) as api:
+        with patch.object(main,"api_request",AsyncMock(side_effect=[{"valid":True},{"id":42},[]])) as api:
             self.assertEqual(await main.choose(update,ctx),main.ConversationHandler.END)
         self.assertNotIn("draft",ctx.user_data)
-        self.assertEqual(api.await_args_list[0].kwargs["update_id"],10)
-        self.assertEqual([call.args[0] for call in api.await_args_list],["POST","GET"])
+        self.assertEqual(api.await_args_list[1].kwargs["update_id"],10)
+        self.assertEqual([call.args[0] for call in api.await_args_list],["DELETE","POST","GET"])
         msg.reply_text.assert_awaited_once()
 
     def test_quick(self):
