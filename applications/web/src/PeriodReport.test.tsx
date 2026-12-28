@@ -65,3 +65,13 @@ it("keeps all filtered report criteria out of URLs including downloads",()=>{
     expect(req.options.body).toBe(JSON.stringify(criteria));
   }
 });
+
+it("shows a negative wallet balance even without income or expense rows",()=>{
+  const data={start:null,end:null,timezone:"UTC",totals:[],balances:[{currency:"EUR",step:"month" as const,
+    opening:"0",closing:"-20.1500",points:[{date:"2024-02-01",value:"-20.1500"}]}]};
+  for(const view of [<Results data={data}/>,<PrintReport data={data}/>]){
+    const html=renderToStaticMarkup(view);
+    expect(html).toContain("-20,15 EUR");
+    expect(html).toContain("2024-02");
+  }
+});

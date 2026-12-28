@@ -73,3 +73,31 @@ async def test_combined_filters(client, users, issue_token):
         assert (await client.post(url,json={**filters,name:value},headers=a)).json()["totals"]==[]
     csv_file=await client.post(path.format("csv"),json=filters,headers=a)
     assert "23,12" in csv_file.text and "46,24" not in csv_file.text and "FLIGHT" not in csv_file.text
+
+
+@pytest.mark.anyio
+async def test_active_balances_control_ledger(client, users, issue_token):
+    from decimal import Decimal
+    a,b = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
+    uid = users[0]["id"]
+    cat = (await client.post("/categories",headers=a,json=dict(name="Trip",type="expense"))).json()["id"]
+    with get_connection() as db:
+        db.execute("SELECT set_config('finops.user_id',%s,true)",(str(uid),))
+        w1,w2 = [db.execute("""INSERT INTO wallets(user_id,name,kind,currency,opening_balance,created_at)
+            VALUES (%s,%s,'cash','RUB',%s,'2023-12-01T10:00Z') RETURNING id""",(uid,name,opening)).fetchone()[0]
+            for name,opening in [("A",100),("B",50)]]
+        db.execute("""INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,occurred_at,request_id)
+            VALUES (%s,%s,%s,'RUB',80,'2024-01-03T10:00Z',gen_random_uuid())""",(uid,w1,w2))
+        db.execute("""INSERT INTO transactions(user_id,category_id,amount,occurred_at,wallet_id,currency,source)
+            VALUES (%s,%s,40.15,'2024-02-20T10:00Z',%s,'RUB','web')""",(uid,cat,w1))
+    path="/reports/filtered/json?period=range&on=2024-01-01&through=2024-02-29"
+    result=(await client.post(path,json={},headers=a)).json()
+    assert result["totals"][0]["monthly"]=="20.08"
+    assert result["totals"][0]["largest"]=="40.15"
+    total,=result["balances"]
+    assert Decimal(total["opening"])==150
+    assert [Decimal(p["value"]) for p in total["points"]]==[150,Decimal("109.85")]
+    first,=(await client.post(path,json={"wallet_id":w1},headers=a)).json()["balances"]
+    assert Decimal(first["closing"])==Decimal("-20.15")
+    assert (await client.post(path,json={},headers=b)).json()["balances"]==[]
+    assert (await client.post(path,json={"kind":"expense"},headers=a)).json()["balances"]==[]

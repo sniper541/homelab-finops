@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.tags import clean_tags
 from app.database import get_connection
-from app.insights import collect
+from app.insights import balances, collect
 from app.report_download import download
 
 Period = Literal["day", "week", "month", "quarter", "half", "year", "range", "all"]
@@ -80,8 +80,11 @@ def period_router(identity, *, downloads=False):
                 if filters.tag is not None:
                     criteria["tag"] = clean_tags([filters.tag])[0]
                 db.execute("SELECT set_config('finops.user_id',%s,true)", (str(uid),))
-                totals = collect(db,uid,zone,period,start,end,lower,upper,span,criteria)
-                return dict(period=period,timezone=zone,start=start,end=end,totals=totals)
+                totals, step = collect(db,uid,zone,period,start,end,lower,upper,span,criteria)
+                data = dict(period=period,timezone=zone,start=start,end=end,totals=totals)
+                if downloads:
+                    data["balances"] = balances(db,uid,zone,lower,upper,step,criteria)
+                return data
             rows = db.execute("""
                 SELECT t.currency, count(*),
                        coalesce(sum(t.amount) FILTER (WHERE c.type='income'),0),

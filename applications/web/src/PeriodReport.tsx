@@ -12,11 +12,38 @@ type Point = {date:string; income:string; expense:string};
 type Total = {
   currency:string|null; count:number; income:string; expense:string; net:string;
   previous?:{start:string;end:string;expense:string;change:string}|null;
-  daily?:string|null; forecast?:string|null; largest_expense?:string;
+  monthly?:string|null;largest?:string;daily?:string|null; forecast?:string|null; largest_expense?:string;
   groups?:{id?:number;name:string;type:"income"|"expense";amount:string}[];
   points?:Point[];step?:"month"|"day"|"year";
 };
-type Report = {summary?:string;start:string|null; end:string|null; timezone:string; totals:Total[]};
+type Balance = {currency:string;step:"year"|"month"|"day";opening:string;closing:string;points:{date:string;value:string}[]};
+
+function BalanceLine({series}:{series:Balance}) {
+  const [picked,pick]=useState<number>();
+  const money=(n:string)=>moneyText(n,series.currency);
+  const values=series.points.map(p=>Number(p.value));
+  const lo=Math.min(0,...values),hi=Math.max(0,...values);
+  const height=(v:number)=>100*(v-lo)/(hi-lo||1);
+  const selected=series.points[picked??values.length-1];
+  const label=(d:string)=>d.slice(0,series.step==="year"?4:series.step==="month"?7:10);
+  return <section className="balance-track">
+    <h3>Остаток на активных счетах · {series.currency}</h3>
+    <p>До периода {money(series.opening)} · На конец периода <b>{money(series.closing)}</b></p>
+    {selected && <>
+      <div role="group" aria-label="Остаток на конец интервала">
+        {series.points.map((p,i)=><button type="button" key={p.date} onClick={()=>pick(i)} onFocus={()=>pick(i)}
+          onMouseEnter={()=>pick(i)} aria-pressed={p===selected} aria-label={label(p.date)+" · "+money(p.value)}>
+          <i style={{bottom:Math.min(height(0),height(values[i]))+"%",height:Math.abs(height(values[i])-height(0))+"%",
+            background:values[i]<0?"#ffb589":"#88d9bf"}}/>
+        </button>)}
+      </div>
+      <p aria-live="polite">{label(selected.date)} · {money(selected.value)}</p>
+    </>}
+    <small>С учётом переводов. До 36 последних интервалов с движениями или открытием счёта. Начальная сумма учитывается с открытия или более ранней первой операции.</small>
+  </section>;
+}
+
+type Report = {balances?:Balance[];summary?:string;start:string|null; end:string|null; timezone:string; totals:Total[]};
 
 export function reportPath(period:Period, date:string, through="") {
   const params=new URLSearchParams({period});
@@ -134,6 +161,8 @@ function Insights({row,data,open}:{row:Total;data:Report;open?:Drill}) {
         </div>)}
       </div>
       <dl>
+        {row.monthly!=null && <div><dt>В среднем за календарный месяц</dt><dd>{money(row.monthly)}</dd></div>}
+        {row.largest!=null && <div><dt>Крупнейшая операция</dt><dd>{money(row.largest)}</dd></div>}
         {row.daily!=null && <div><dt>В среднем в день</dt><dd>{money(row.daily)}</dd></div>}
         {row.largest_expense!=null && <div><dt>Крупнейший расход</dt><dd>{money(row.largest_expense)}</dd></div>}
         {Number(row.income)>0 && <div><dt>Доля накоплений</dt><dd>{(100*Number(row.net)/Number(row.income)).toFixed(1).replace(".",",")}%</dd></div>}
@@ -149,6 +178,7 @@ export function Results({data,open}:{data:Report;open?:Drill}) {
   return <>
     <p>{data.start?day(data.start):"Всё время"}{data.end && data.start!==data.end && " — "+day(data.end)} · {data.timezone}</p>
     {!data.totals.length && <p>За этот период операций нет.</p>}
+    {data.balances?.map(s=><BalanceLine key={s.currency} series={s}/>)}
     {data.totals.map(row=><Insights key={row.currency??"legacy"} row={row} data={data} open={open}/>)}
   </>;
 }
@@ -158,13 +188,14 @@ export function PrintReport({data}:{data:Report}) {
     <h1>FinOps · Отчёт о движении денег</h1>
     <p>{data.start?day(data.start):"Всё время"}{data.end && " — "+day(data.end)} · {data.timezone}</p>
     {data.summary && <p>Фильтры · {data.summary}</p>}
-    <p>Без переводов и удалённых операций. До пяти категорий каждого типа и 36 последних активных интервалов.</p>
+    <p>Доходы и расходы без переводов и удалённых операций. До пяти категорий каждого типа и 36 последних активных интервалов.</p>
     {!data.totals.length && <p>За этот период операций нет.</p>}
     {data.totals.map(r=><section key={r.currency??"legacy"}>
       <h2>{r.currency??"Без валюты"} · Операций {r.count}</h2>
       <table><tbody>
         {([["Доходы",r.income],["Расходы",r.expense],["Чистый поток",r.net],
           ["В среднем за день",r.daily],["Крупнейший расход",r.largest_expense],
+          ["В среднем за месяц",r.monthly],["Крупнейшая операция",r.largest],
           ["Прогноз расходов",r.forecast],["Изменение расходов",r.previous?.change]]).map(([label,n])=>
             n!=null && <tr key={label}><th>{label}</th><td>{moneyText(n,"")}</td></tr>)}
         {r.previous && <tr><th>Расходы за {day(r.previous.start)} — {day(r.previous.end)}</th>
@@ -175,6 +206,14 @@ export function PrintReport({data}:{data:Report}) {
       {!!r.points?.length && <table><thead><tr><th>Интервал</th><th>Доходы</th><th>Расходы</th></tr></thead>
         <tbody>{r.points.map(p=><tr key={p.date}><td>{p.date.slice(0,r.step==="year"?4:r.step==="month"?7:10)}</td>
           <td>{moneyText(p.income,"")}</td><td>{moneyText(p.expense,"")}</td></tr>)}</tbody></table>}
+    </section>)}
+    {data.balances?.map(s=><section key={s.currency}>
+      <h2>Остатки с переводами · {s.currency}</h2>
+      <table><tbody><tr><th>До периода</th><td>{moneyText(s.opening,s.currency)}</td></tr>
+        {s.points.map(p=><tr key={p.date}><td>{p.date.slice(0,s.step==="year"?4:s.step==="month"?7:10)}</td>
+          <td>{moneyText(p.value,s.currency)}</td></tr>)}
+        <tr><th>На конец периода</th><td>{moneyText(s.closing,s.currency)}</td></tr>
+      </tbody></table>
     </section>)}
   </article>;
 }
@@ -266,7 +305,7 @@ export default function PeriodReport({refresh,open,categories=[]}:{refresh:objec
         onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data} open={open?choice=>open({...choice,
           wallet_id:filters?.criteria.wallet_id,tag:filters?.criteria.tag}):undefined}/>:<p>Загружаем отчёт…</p>}
     </div>
-    <small>Без переводов и корзины. Валюты разделены. Среднее по календарным дням, включая сегодняшний день для текущего периода. Прогноз по текущему темпу расходов.</small>
+    <small>Доходы и расходы без переводов и корзины. Валюты разделены. Средние учитывают календарные дни и месяцы до сегодня включительно, в том числе неполные. Прогноз по текущему темпу расходов.</small>
     {data && !invalid && <>
       <Exports criteria={filters?.criteria} key={reportPath(period,on,through)} url={reportPath(period,data.start??"",data.end??"")}/>
       <PrintReport data={data}/>

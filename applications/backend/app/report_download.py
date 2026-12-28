@@ -18,6 +18,7 @@ def rows(report):
         code = item["currency"] or "Без валюты"
         for key, title in (("count","Операции"), ("income","Доходы"), ("expense","Расходы"),
                            ("net","Чистый поток"), ("daily","Средний расход в день"),
+                           ("monthly","Средний расход за календарный месяц"), ("largest","Крупнейшая операция"),
                            ("largest_expense","Крупнейший расход"), ("forecast","Прогноз расходов")):
             if item[key] is not None:
                 yield code, title, "", Decimal(item[key])
@@ -33,6 +34,15 @@ def rows(report):
             for p in item["points"]:
                 length = {"day":10, "month":7, "year":4}[item["step"]]
                 yield code, title+" · до 36 активных интервалов", str(p["date"])[:length], Decimal(p[kind])
+
+
+    for series in report.get("balances", []):
+        code = series["currency"]
+        yield code, "Активные счета", "До периода", Decimal(series["opening"])
+        for point in series["points"]:
+            length = {"day":10, "month":7, "year":4}[series["step"]]
+            yield code, "Остаток с переводами", str(point["date"])[:length], Decimal(point["value"])
+        yield code, "Активные счета", "На конец периода", Decimal(series["closing"])
 
 
 def clean(value):
