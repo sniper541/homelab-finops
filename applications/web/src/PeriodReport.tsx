@@ -27,6 +27,43 @@ const day=(date:string)=>date.split("-").reverse().join(".");
 
 export type Selection = {category_id:number; name:string; kind:string; currency:string; start?:string; end?:string};
 type Drill = (choice:Selection)=>void;
+function SpendingCalendar({row,start,end}:{row:Total;start:string;end:string}) {
+  const [picked,select]=useState<string>();
+  // The API already returns civil dates in the profile's zone. UTC avoids a second conversion.
+  const dates=[];
+  for(let t=Date.parse(start);t<=Date.parse(end) && dates.length<31;t+=86400000)
+    dates.push(new Date(t).toISOString().slice(0,10));
+  const offset=(new Date(start).getUTCDay()+6)%7;
+  const spending=new Map(row.points?.map(p=>[p.date,p.expense]));
+  const amount=(d:string)=>spending.get(d)??"0.00";
+  const cents=(d:string)=>BigInt(amount(d).split(".")[0])*100n+BigInt((amount(d).split(".")[1]??"").padEnd(2,"0"));
+  const top=dates.filter(d=>cents(d)>0n).sort((a,b)=>cents(a)===cents(b)?0:cents(a)>cents(b)?-1:1).slice(0,3);
+  const max=Number(amount(top[0]))||1;
+  const active=picked??top[0]??start;
+  const money=(d:string)=>moneyText(amount(d),row.currency??"");
+  return <div className="calendar-board">
+    <div>
+      <h3>Календарь расходов</h3>
+      <div className="spend-days" role="group" aria-label="Расходы по дням">
+        {["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map(n=><span key={n}>{n}</span>)}
+        {dates.map((d,i)=><button type="button" key={d} style={{gridColumn:i===0?offset+1:undefined}}
+          data-level={Math.ceil(4*Number(amount(d))/max)} aria-pressed={d===active}
+          aria-label={day(d)+" · "+money(d)} onClick={()=>select(d)} onFocus={()=>select(d)}>
+          {Number(d.slice(-2))}
+        </button>)}
+      </div>
+      <p aria-live="polite">{day(active)} · <b>{money(active)}</b></p>
+      <small>Чем ярче день, тем больше расходы. Выберите день, чтобы увидеть сумму.</small>
+    </div>
+    <div>
+      <h3>Самые затратные дни</h3>
+      {top.length===0 && <p>Расходов нет.</p>}
+      {top.map(d=><button type="button" key={d} onClick={()=>select(d)} aria-pressed={d===active}>
+        <span>{day(d)}</span><b>{money(d)}</b></button>)}
+    </div>
+  </div>;
+}
+
 function Insights({row,data,open}:{row:Total;data:Report;open?:Drill}) {
   const [kind,setKind]=useState<"income"|"expense">("expense");
   const [chosen,pick]=useState<number>();
@@ -101,6 +138,8 @@ function Insights({row,data,open}:{row:Total;data:Report;open?:Drill}) {
         {row.forecast!=null && <div><dt>Прогноз расходов за месяц</dt><dd>{money(row.forecast)}</dd></div>}
       </dl>
     </div>}
+    {row.step==="day" && data.start && data.end && data.start!==data.end &&
+      <SpendingCalendar key={data.start+data.end} row={row} start={data.start} end={data.end}/>}
   </>;
 }
 

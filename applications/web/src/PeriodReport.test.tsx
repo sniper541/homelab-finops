@@ -42,3 +42,15 @@ it("prints separate currencies and escapes category names",()=>{
   expect(html).toContain("RUB");
   expect(html).not.toContain("<button");
 });
+
+it("aligns a leap month from Thursday and ranks expenses to the cent",()=>{
+  const points=["999999999999999.01","999999999999999.02"].map((expense,i)=>({
+    expense,income:"0.00",date:"2024-02-"+(28+i)}));
+  const totals=[{currency:"RUB",income:"0",expense:"1999999999999998.03",net:"-1999999999999998.03",
+    count:2,step:"day" as const,points}];
+  const html=renderToStaticMarkup(<Results data={{start:"2024-02-01",end:"2024-02-29",timezone:"UTC",totals}}/>);
+  expect(html.match(/data-level=/g)).toHaveLength(29);
+  expect(html).toContain("grid-column:4");
+  expect(html).toContain("01.02.2024 · 0,00 RUB");
+  expect(html.split("Самые затратные дни")[1].split("</span>")[0]).toContain("29.02.2024");
+});
