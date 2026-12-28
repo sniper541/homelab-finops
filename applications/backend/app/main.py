@@ -11,7 +11,7 @@ from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
-from app.categories import get_categories, router as categories_router
+from app.categories import defaults as default_categories, get_categories, router as categories_router
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
 from app.csv_import import router as csv_router
@@ -160,7 +160,17 @@ def post_entry(payload: Entry, key: Key, user: dict = Depends(get_current_user))
     return write_entry(payload, key, user)
 
 
-def write_entry(payload, key, user, entry_id=None):
+@bot.post("/entries")
+def bot_entry(payload: Entry, key: Key, user: dict = Depends(get_bot_user)):
+    return write_entry(payload, key, user, origin="telegram")
+
+
+@bot.post("/categories/defaults")
+def bot_defaults(user: dict = Depends(get_bot_user)):
+    return default_categories(user)
+
+
+def write_entry(payload, key, user, entry_id=None, origin="web"):
     uid = user["id"]
     tags = clean_tags(payload.tags)
     name = (payload.new_category or "").strip()
@@ -216,15 +226,16 @@ def write_entry(payload, key, user, entry_id=None):
             row = cur.execute("""
                 INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
                                          wallet_id,currency,source)
-                VALUES (%s,%s,%s,%s,%s,%s,'RUB','web')
+                VALUES (%s,%s,%s,%s,%s,%s,'RUB',%s)
                 RETURNING id,user_id,category_id,amount,description,occurred_at,created_at
             """, (uid, category["id"], payload.amount, payload.description,
-                  payload.occurred_at, payload.wallet_id)).fetchone()
+                  payload.occurred_at, payload.wallet_id, origin)).fetchone()
             replace_tags(cur, uid, row["id"], tags)
             event.update(row, amount=float(row["amount"]))
             return row["id"]
 
-        result = once(cur, uid, "entry" if entry_id is None else f"edit.{entry_id}", key, payload, insert)
+        action = "telegram.wallet" if origin == "telegram" else "entry"
+        result = once(cur, uid, action if entry_id is None else f"edit.{entry_id}", key, payload, insert)
     if event:
         publish_transaction_created(event)
     return result

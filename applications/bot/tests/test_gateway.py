@@ -135,14 +135,30 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(msg.reply_text.await_count,2)
 
     async def test_lost_confirmation_ends_transaction(self):
-        update=SimpleNamespace(update_id=10, effective_user=SimpleNamespace(id=1),
-            message=SimpleNamespace(text="-",reply_text=AsyncMock(side_effect=TimedOut())))
-        ctx=SimpleNamespace(user_data=dict(user_id=1,category_id=1,transaction_type="expense",amount="2.00"))
-        with patch.object(main,"api_request",AsyncMock(return_value={"amount":2})) as api:
-            self.assertEqual(await main.receive_description(update,ctx),main.ConversationHandler.END)
-        api.assert_awaited_once()
-        self.assertEqual(api.await_args.kwargs["update_id"],10)
-        update.message.reply_text.assert_awaited_once()
+        import time
+        msg=SimpleNamespace(reply_text=AsyncMock(side_effect=TimedOut()))
+        query=SimpleNamespace(answer=AsyncMock(),data="save:abcdef012345")
+        update=SimpleNamespace(update_id=11, effective_user=SimpleNamespace(id=1),
+            effective_message=msg,callback_query=query)
+        draft=dict(key=10,nonce="abcdef012345",expires=time.monotonic()+60,
+                   category={1:"Demo"},wallet={2:"Cash"},day="today",
+                   data=dict(type="expense",amount="2.00",category_id=1,wallet_id=2))
+        ctx=SimpleNamespace(user_data=dict(draft=draft))
+        with patch.object(main,"api_request",AsyncMock(side_effect=[{"id":42},[]])) as api:
+            self.assertEqual(await main.choose(update,ctx),main.ConversationHandler.END)
+        self.assertNotIn("draft",ctx.user_data)
+        self.assertEqual(api.await_args_list[0].kwargs["update_id"],10)
+        self.assertEqual([call.args[0] for call in api.await_args_list],["POST","GET"])
+        msg.reply_text.assert_awaited_once()
+
+    def test_quick(self):
+        for raw,expected in [("500 продукты",("expense","500.00","продукты",False)),
+                             ("-2 500,50 Такси вчера",("expense","2500.50","такси",True)),
+                             ("+150000 зарплата",("income","150000.00","зарплата",False))]:
+            self.assertEqual(main.parse_quick(raw),expected)
+        for raw in ("0 тест","1 23 такси","2.555 еда","1e5","--100"):
+            with self.assertRaises(ValueError):
+                main.parse_quick(raw)
 
     async def test_month_callback(self):
         msg=AsyncMock()

@@ -19,6 +19,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
     service = issue_token(azp="finops-bot", resource_access={"finops-api":{"roles":["telegram-bot"]}})
     owner, other = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     replies = []
+    buttons = []
     person = dict(id=10101, is_bot=False, first_name="Demo")
     message = dict(message_id=7, date=100, chat=dict(id=10101, type="private"), **{"from":person})
     identity = dict(id=gateway.BOT_ID, is_bot=True, first_name="Demo", username="sniper541_finops_bot")
@@ -30,6 +31,11 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
             result = True
         else:
             assert request.url.path == "/sendMessage"
+            import json
+            fields=parse_qs(request.content.decode())
+            buttons.clear()
+            for group in json.loads(fields.get("reply_markup",["{}"])[0]).get("inline_keyboard",[]):
+                buttons.extend(b.get("callback_data","") for b in group)
             replies.append(parse_qs(request.content.decode())["text"][0])
             result = message
         return httpx.Response(200, json={"ok":True,"result":result})
@@ -55,27 +61,64 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
 
     try:
         await dispatch(1,"/start")
-        for i,kind,money in [(2,"income","15,77"),(6,"expense","4,55")]:
+        await dispatch(100,"setup",True)
+        await dispatch(101,"setup_cash",True)
+        await dispatch(102,"setup_defaults",True)
+        for i,kind,money in [(2,"income","15,77"),(7,"expense","4,55")]:
             cat = (await client.post("/categories",headers=owner,json={"type":kind,"name":kind})).json()
             await dispatch(i,"add_"+kind,True)
             await dispatch(i+1,money)
-            await dispatch(i+2,"category:"+str(cat["id"]),True)
+            await dispatch(i+2,next(b for b in buttons if b.startswith("category:") and b.endswith(":"+str(cat["id"]))),True)
             await dispatch(i+3,"-")
+            assert "Подтвердить" in replies[-1]
+            before=len((await client.get("/transactions",headers=owner)).json())
+            assert before==(0 if kind=="income" else 1)
+            final=next(b for b in buttons if b.startswith("save:"))
+            await dispatch(i+4,final,True)
             assert "добавлен" in replies[-1]
+            await dispatch(i+40,final,True)
+            assert len((await client.get("/transactions",headers=owner)).json())==before+1
         await dispatch(10,"report",True)
         assert "11.22" in replies[-1]
         await dispatch(11,"transactions",True)
         for i,period in enumerate(["day","week","month","year"],start=12):
             await dispatch(i,"period:"+period,True)
             assert "11.22" in replies[-1] and "Europe/Moscow" in replies[-1]
-            assert "Валюта не указана" in replies[-1]
+            assert "RUB" in replies[-1]
         rows = (await client.get("/transactions",headers=owner)).json()
+        assert all(r["wallet_id"] and r["source"]=="telegram" for r in rows)
+        assert (await client.get("/wallets",headers=owner)).json()[0]["balance"].startswith("11.22")
+        await dispatch(50,"500 продукты")
+        assert "Подтвердить" in replies[-1]
+        old = next(b for b in buttons if b.startswith("save:"))
+        await dispatch(51,"/cancel")
+        await dispatch(53,old,True)
+        assert "устарела" in replies[-1]
+        await dispatch(54,"-2 500,50 такси вчера")
+        assert "2500.50" in replies[-1] and "Такси" in replies[-1]
+        await dispatch(55,old,True)
+        assert "устарела" in replies[-1]
+        await dispatch(56,"/cancel")
+        import uuid
+        second_wallet = await client.post("/wallets",headers={**owner,"Idempotency-Key":str(uuid.uuid4())},
+            json=dict(kind="card",name="Card",currency="RUB"))
+        assert second_wallet.status_code == 200
+        await dispatch(57,"+100 зарплата")
+        options = [b for b in buttons if b.startswith("wallet:")]
+        assert len(options) == 2
+        await dispatch(58,options[1],True)
+        assert "Card" in replies[-1] and "Зарплата" in replies[-1]
+        await dispatch(59,next(b for b in buttons if b.startswith("discard:")),True)
+        assert len((await client.get("/transactions",headers=owner)).json()) == 2
+        for path in ("/bot/entries","/bot/categories/defaults"):
+            assert (await client.post(path,headers=owner,json={})).status_code in (401,403)
+        await dispatch(52,"/plans")
+        assert "Планы" in replies[-1]
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]
         assert (await client.get("/transactions",headers=other)).json()==[]
 
         # A separate synthetic Telegram-only account, never the existing owner.
         import time
-        import uuid
         from app.database import get_connection
         monkeypatch.setenv("FINOPS_LINKING", "enabled")
         person["id"] = message["chat"]["id"] = 90505
