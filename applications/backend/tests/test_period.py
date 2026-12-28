@@ -33,6 +33,8 @@ async def test_local_report(client, users, issue_token):
     assert report["start"]==report["end"]=="2024-03-10"
     assert [(r["currency"],r["count"],r["net"]) for r in report["totals"]]==[
         ("RUB",1,"123456789012.37"),("USD",1,"123456789012.37"),(None,2,"0.22")]
+    all_time = (await client.get("/reports/period?period=all",headers=a)).json()
+    assert [(r["currency"],r["count"]) for r in all_time["totals"]]==[("RUB",1),("USD",1),(None,4)]
     assert (await client.get(path,headers=b)).json()["totals"]==[]
     token=issue_token(azp="finops-bot",resource_access={"finops-api":{"roles":["telegram-bot"]}})
     service={"Authorization":"Bearer "+token,"X-Telegram-User-ID":str(users[0]["telegram_id"])}
@@ -48,3 +50,23 @@ async def test_calendar(client, users, issue_token, period, start, end):
     h={"Authorization":"Bearer "+issue_token(users[0]["sub"])}
     row=(await client.get("/reports/period?period="+period+"&on=2024-02-29",headers=h)).json()
     assert (row["start"],row["end"],row["timezone"])==(start,end,"Europe/Moscow")
+
+
+@pytest.mark.parametrize("params,start,end", [
+    ("quarter&on=2024-02-29","2024-01-01","2024-03-31"),
+    ("quarter&on=2024-01-01&previous=true","2023-10-01","2023-12-31"),
+    ("month&on=2024-03-31&previous=true","2024-02-01","2024-02-29"),
+    ("week&on=2024-01-01&previous=true","2023-12-25","2023-12-31"),
+    ("day&on=2024-03-01&previous=true","2024-02-29","2024-02-29"),
+    ("range&on=2024-02-29&through=2024-03-02","2024-02-29","2024-03-02")])
+async def test_previous_periods(client, users, issue_token, params, start, end):
+    h={"Authorization":"Bearer "+issue_token(users[0]["sub"])}
+    row=(await client.get("/reports/period?period="+params,headers=h)).json()
+    assert (row["start"],row["end"])==(start,end)
+
+
+async def test_invalid_ranges(client, users, issue_token):
+    h={"Authorization":"Bearer "+issue_token(users[0]["sub"])}
+    for args in ("range","range&on=2024-04-02&through=2024-04-01","day&through=2024-04-02",
+                 "range&previous=true&on=2024-01-01&through=2024-02-01"):
+        assert (await client.get("/reports/period?period="+args,headers=h)).status_code==422

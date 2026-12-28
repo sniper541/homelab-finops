@@ -88,6 +88,14 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         rows = (await client.get("/transactions",headers=owner)).json()
         assert all(r["wallet_id"] and r["source"]=="telegram" for r in rows)
         assert (await client.get("/wallets",headers=owner)).json()[0]["balance"].startswith("11.22")
+        await dispatch(150,"period:quarter",True)
+        assert "11.22" in replies[-1] and "Доля накоплений" in replies[-1]
+        await dispatch(151,"period:prev_month",True)
+        assert "Прошлый месяц" in replies[-1]
+        await dispatch(152,"/stats 01.02.2024 29.02.2024")
+        assert "2024-02-29" in replies[-1]
+        await dispatch(153,"/stats 31.02.2024 01.03.2024")
+        assert "Укажите" in replies[-1]
         await dispatch(50,"500 продукты")
         assert "Подтвердить" in replies[-1]
         old = next(b for b in buttons if b.startswith("save:"))

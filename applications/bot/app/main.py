@@ -572,69 +572,65 @@ async def close_catalog(update, context):
     return ConversationHandler.END
 
 
-PERIODS = {"day":"День", "week":"Неделя", "month":"Месяц", "year":"Год"}
+PERIODS = {"day":"Сегодня", "week":"Неделя", "month":"Месяц", "year":"Год",
+           "prev_day":"Вчера", "prev_week":"Прошлая неделя", "prev_month":"Прошлый месяц",
+           "prev_year":"Прошлый год", "quarter":"Квартал", "prev_quarter":"Прошлый квартал",
+           "range":"Свои даты","all":"За всё время"}
 
 
 def period_buttons():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(PERIODS[k], callback_data="period:"+k) for k in pair]
-        for pair in (("day", "week"), ("month", "year"))
-    ] + [[InlineKeyboardButton("За всё время", callback_data="report")]])
+        for pair in [(k, "prev_"+k) for k in ("day","week","month","quarter","year")]
+    ] + [[InlineKeyboardButton("За всё время", callback_data="report"),
+          InlineKeyboardButton("Свои даты", callback_data="period:range")]])
 
 
 async def period_report(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    await acknowledge(query)
-    period = query.data.partition(":")[2]
-    if period not in PERIODS:
-        return
+    if query:
+        await acknowledge(query)
+        period = "all" if query.data == "report" else query.data.partition(":")[2]
+        if period not in PERIODS:
+            return
+        if period == "range":
+            await update.effective_message.reply_text("Отправьте обе даты включительно, например /stats 01.02.2024 29.02.2024")
+            return
+        params = {"period":period.removeprefix("prev_")}
+        if period.startswith("prev_"):
+            params["previous"] = True
+    elif not getattr(context,"args",None):
+        period,params = "all",{"period":"all"}
+    else:
+        period = "range"
+        try:
+            start,end = [datetime.strptime(x,"%d.%m.%Y").date() for x in context.args]
+            if not 1900 <= start.year <= end.year <= 9998 or end < start:
+                raise ValueError
+        except ValueError:
+            await update.effective_message.reply_text("Укажите начало и конец по порядку, например /stats 01.02.2024 29.02.2024")
+            return
+        params = {"period":"range","on":start.isoformat(),"through":end.isoformat()}
     try:
         result = await api_request("GET", "/reports/period",
-                                   telegram_id=update.effective_user.id, params={"period":period})
-        lines = [f"📊 {PERIODS[period]} · {result['timezone']}",
-                 f"{result['start']} — {result['end']}"]
+                                   telegram_id=update.effective_user.id, params=params)
+        lines = [f"📊 {PERIODS[period]} · {result['timezone']}"]
+        if period != "all":
+            lines.append(f"{result['start']} — {result['end']}")
         if not result["totals"]:
             lines.append("За этот период операций нет.")
         for row in result["totals"]:
             lines.extend(["", row["currency"] or "Валюта не указана",
                           f"Операций: {row['count']}", f"Доходы: {row['income']}",
                           f"Расходы: {row['expense']}", f"Разница: {row['net']}"])
+            if Decimal(row["income"]) > 0:
+                rate = Decimal(row["net"])*100 / Decimal(row["income"])
+                lines.append(f"Доля накоплений · {rate:.1f}%")
         lines.append("\n/menu — главное меню")
         reply = "\n".join(lines)
     except (httpx.HTTPError, KeyError, RuntimeError, ValueError):
         reply = "Не удалось получить отчёт. Повторите позже."
     await update.effective_message.reply_text(reply, reply_markup=period_buttons(), protect_content=True)
-
-
-async def report(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    if query:
-        await acknowledge(query)
-
-    telegram_id = update.effective_user.id
-
-    try:
-        result = await api_request(
-            "GET",
-            "/reports/summary",
-            telegram_id=telegram_id,
-        )
-
-        await update.effective_message.reply_text(
-            "📊 Общий отчёт\n\n"
-            f"💰 Доходы: {result['income']}\n"
-            f"💸 Расходы: {result['expense']}\n"
-            f"💳 Баланс: {result['balance']}\n\nВыберите период или /menu",
-            reply_markup=period_buttons(), protect_content=True,
-        )
-
-    except TelegramError:
-        raise
-    except Exception:
-        await update.effective_message.reply_text(
-            "Не удалось получить отчёт.",
-            reply_markup=main_menu(),
-        )
 
 
 async def transactions(
@@ -852,14 +848,14 @@ def build(worker):
     application.add_handler(CommandHandler("help", help_menu))
     application.add_handler(CallbackQueryHandler(help_menu, pattern="^help$"))
     application.add_handler(CommandHandler("history", transactions))
-    application.add_handler(CommandHandler("stats", report))
-    application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:(day|week|month|year)$"))
+    application.add_handler(CommandHandler("stats", period_report))
+    application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:((prev_)?(day|week|month|quarter|year)|range)$"))
     application.add_handler(CommandHandler("settings", settings))
     application.add_handler(CommandHandler("cancel", cancel))
 
     application.add_handler(CallbackQueryHandler(stale, pattern="^cat:"))
     application.add_handler(
-        CallbackQueryHandler(report, pattern="^report$")
+        CallbackQueryHandler(period_report, pattern="^report$")
     )
     application.add_handler(
         CallbackQueryHandler(transactions, pattern="^transactions$")

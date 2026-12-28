@@ -11,11 +11,21 @@ def period_router(identity):
     router = APIRouter(tags=["Reports"])
 
     @router.get("/reports/period")
-    def report(response: Response, period: Literal["day", "week", "month", "year"],
+    def report(response: Response, period: Literal["day", "week", "month", "quarter", "year", "range", "all"],
+               previous: bool = False, through: date | None = None,
                on: date | None = None, user=Depends(identity)):
         response.headers["Cache-Control"] = "private, no-store"
         if on and not 1900 <= on.year <= 9998:
             raise HTTPException(422, "Date outside report range")
+        if period == "all" and (previous or on or through):
+            raise HTTPException(422, "Unexpected calendar parameters")
+        if period == "range":
+            if not on or not through or previous or through < on or through.year > 9998:
+                raise HTTPException(422, "Choose an ordered date range")
+        elif through is not None:
+            raise HTTPException(422, "Unexpected end date")
+        unit = "day" if period in ("range","all") else period
+        span = "3 months" if unit == "quarter" else "1 "+unit
         uid = user["id"]
         with get_connection() as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -32,18 +42,23 @@ def period_router(identity):
                            (current_timestamp AT TIME ZONE zone)::date)::timestamp) AS start
                     FROM pref
                 ), bounds AS (
-                    SELECT zone,start,start + %s::interval AS finish FROM dates
+                    SELECT zone, start - %s::interval AS start,
+                           coalesce(%s::date + 1, start + %s::interval) AS finish FROM dates
                 )
                 SELECT zone,start::date,finish::date-1,
                        start AT TIME ZONE zone,finish AT TIME ZONE zone FROM bounds
-            """, (uid, period, on, "1 "+period)).fetchone()
+            """, (uid, unit, on, span if previous else "0 days", through,
+                  "0 days" if previous else span)).fetchone()
+            if period == "all":
+                start = end = None
+                lower, upper = "-infinity", "infinity"
             rows = db.execute("""
                 SELECT t.currency, count(*),
                        coalesce(sum(t.amount) FILTER (WHERE c.type='income'),0),
                        coalesce(sum(t.amount) FILTER (WHERE c.type='expense'),0)
                 FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
                 WHERE t.user_id=%s AND t.deleted_at IS NULL
-                  AND t.occurred_at >= %s AND t.occurred_at < %s
+                  AND t.occurred_at >= %s::timestamptz AND t.occurred_at < %s::timestamptz
                 GROUP BY t.currency ORDER BY t.currency NULLS LAST
             """, (uid, lower, upper)).fetchall()
         return {"period":period, "timezone":zone, "start":start, "end":end,
