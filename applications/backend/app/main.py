@@ -17,6 +17,7 @@ from app.categories import defaults as default_categories, get_categories, route
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
 from app.administration import router as administration_router
+from app.controls import router as controls_router
 from app.csv_import import router as csv_router
 from app.planning import router as planning_router
 from app import preferences as profile
@@ -35,6 +36,7 @@ app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override
 app.add_middleware(HTTPMetrics)
 app.include_router(link_router)
 app.include_router(administration_router)
+app.include_router(controls_router)
 app.include_router(drafts_router)
 app.include_router(preferences_router)
 app.include_router(planning_router)
@@ -433,6 +435,12 @@ def restore_transaction(transaction_id: int, version: int, current_user: dict = 
 def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_telegram_id)):
     with get_connection() as conn:
         with conn.cursor() as cur:
+            cur.execute("SELECT registration FROM profile_controls WHERE singleton FOR SHARE")
+            policy = cur.fetchone()
+            if not policy or not policy[0]:
+                cur.execute("SELECT id FROM users WHERE telegram_id=%s AND is_active FOR SHARE", (telegram_id,))
+                if not cur.fetchone():
+                    raise HTTPException(403, "Registration closed")
             cur.execute(
                 """
                 INSERT INTO users (

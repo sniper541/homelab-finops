@@ -39,3 +39,12 @@ it("shows only aggregate Telegram Bot activity",()=>{
   const html=renderToStaticMarkup(<IntegrationPanel data={{monitoring:"available",api:"healthy",telegram_bot:"healthy",telegram_bot_requests_5m:8,postgresql:"healthy",api_5xx_5m:0}}/>);
   expect(html).toContain("Обращения Telegram Bot за 5 минут: 8");
 });
+
+import {BackupStatus} from "./Controls";
+it("distinguishes missing and failed backup checks from verified restores",()=>{
+  expect(renderToStaticMarkup(<BackupStatus backup={undefined}/>)).toContain("Нет данных");
+  for(const restored of [false,true]){
+    const backup={checked:"2026-12-28T00:00:00Z",restored};
+    expect(renderToStaticMarkup(<BackupStatus backup={backup}/>)).toContain(restored?"Восстановление проверено":"Ошибка восстановления");
+  }
+});

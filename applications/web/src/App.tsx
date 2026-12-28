@@ -1,3 +1,4 @@
+import {Announcement} from "./Controls";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -135,6 +136,7 @@ function Dashboard({
         <header className="topbar">
           <div>
             <h1>Обзор финансов</h1>
+            <Announcement/>
           </div>
 
           <div className="topbar__actions">

@@ -1,3 +1,4 @@
+import Controls from "./Controls";
 import {useEffect,useRef,useState} from "react";
 import {keycloak} from "./auth";
 import {ledgerRequest} from "./Wallets";
@@ -111,6 +112,7 @@ export default function Administration(){
         disabled={busy} onClick={()=>request("status")}>Открыть состояние интеграций</button></>}
     </>}
     {keycloak.hasResourceRole?.("finops-owner","finops-api") && <InfrastructureLinks/>}
+    {verified===true && <Controls/>}
     {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
     {counts && <Counters data={counts}/>}
     {health && <IntegrationPanel data={health}/>}
