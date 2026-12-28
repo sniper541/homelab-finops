@@ -112,6 +112,26 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert len((await client.get("/transactions",headers=owner)).json()) == 2
         for path in ("/bot/entries","/bot/categories/defaults"):
             assert (await client.post(path,headers=owner,json={})).status_code in (401,403)
+        await dispatch(60,"/transfer")
+        await dispatch(61,"2,10")
+        source = next(b for b in buttons if b.startswith("wallet:"))
+        await dispatch(62,source,True)
+        destinations = [b for b in buttons if b.startswith("wallet:")]
+        assert len(destinations)==1 and destinations[0].split(":")[-1]!=source.split(":")[-1]
+        await dispatch(63,source,True)
+        assert "устарела" in replies[-1]
+        await dispatch(64,destinations[0],True)
+        assert "Подтвердить" in replies[-1] and "Card" in replies[-1]
+        save = next(b for b in buttons if b.startswith("save:"))
+        async def balances():
+            return [w["balance"] for w in (await client.get("/wallets",headers=owner)).json()]
+        assert await balances()==["11.2200","0.0000"]
+        await dispatch(65,save,True)
+        assert "Перевод учтён" in replies[-1]
+        await dispatch(66,save,True)
+        assert await balances()==["9.1200","2.1000"]
+        await dispatch(67,"report",True)
+        assert "11.22" in replies[-1]
         await dispatch(52,"/plans")
         assert "Планы" in replies[-1]
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]

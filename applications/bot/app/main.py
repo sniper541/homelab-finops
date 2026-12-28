@@ -58,6 +58,8 @@ def main_menu():
                 InlineKeyboardButton("💰 Доход", callback_data="add_income"),
                 InlineKeyboardButton("💸 Расход", callback_data="add_expense"),
             ],
+            [InlineKeyboardButton("🔄 Перевод", callback_data="transfer"),
+             InlineKeyboardButton("❓ Помощь", callback_data="help")],
             [InlineKeyboardButton("🎯 Планы", callback_data="plans"),
              InlineKeyboardButton("🚀 Начало", callback_data="setup")],
             [
@@ -243,7 +245,20 @@ async def receive_amount(update, context):
     except ValueError:
         await update.message.reply_text("Введите положительное число, например 1500,50. Отмена /cancel")
         return AMOUNT
+    if context.user_data["transaction_type"] == "transfer":
+        return await prepare_transfer(update, context, amount)
     return await prepare(update, context, context.user_data["transaction_type"], amount)
+
+
+def remember(user_data, draft):
+    user_data["draft"] = draft
+    # Retain only the key in the timer, never a cancelled draft or its financial fields.
+    asyncio.get_running_loop().call_later(600, expire, user_data, draft["key"])
+
+
+def expire(user_data, key):
+    if user_data.get("draft", {}).get("key") == key:
+        user_data.pop("draft")
 
 
 async def prepare(update, context, kind, amount, hint=None, yesterday=False):
@@ -273,18 +288,68 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
     draft = dict(data=data, category=choices, wallet=wallets, quick=hint is not None,
                  nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600,
                  day=when.strftime("%d.%m.%Y") if yesterday else "сейчас")
-    context.user_data["draft"] = draft
+    remember(context.user_data, draft)
     return await advance(update.effective_message, draft)
+
+
+async def begin_transfer(update, context):
+    if update.callback_query:
+        await acknowledge(update.callback_query)
+    context.user_data["transaction_type"] = "transfer"
+    await update.effective_message.reply_text(
+        "Перевод между своими счетами в FinOps. Банковского платежа не будет.\n"
+        "Введите сумму в RUB или /cancel.")
+    return AMOUNT
+
+
+async def prepare_transfer(update, context, amount):
+    try:
+        rows = await api_request("GET", "/wallets", telegram_id=update.effective_user.id,
+                                 params={"limit":200})
+    except (httpx.HTTPError, RuntimeError):
+        await update.message.reply_text("Счета недоступны. Повторите /transfer позже.")
+        return ConversationHandler.END
+    choices = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
+    if len(choices) < 2:
+        await update.message.reply_text("Для перевода нужны два активных счёта в RUB. См. /balance.")
+        return ConversationHandler.END
+    draft = dict(data={"amount":amount}, wallet=choices, transfer=True,
+                 nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600)
+    remember(context.user_data, draft)
+    return await advance(update.message, draft)
+
+
+async def commit_transfer(update, draft):
+    try:
+        await api_request("POST", "/transfers", telegram_id=update.effective_user.id,
+                          update_id=draft["key"], json=draft["data"])
+    except Exception:
+        reply = "Не удалось подтвердить перевод. Сверьте /balance перед повтором."
+    else:
+        reply = "Перевод учтён в FinOps\n"+summary(draft)+"\nОстатки /balance"
+    try:
+        await update.effective_message.reply_text(reply, reply_markup=main_menu(),
+                                                  protect_content=True, disable_web_page_preview=True)
+    except TelegramError as exc:
+        print("Confirmation unavailable", type(exc).__name__, flush=True)
+    return ConversationHandler.END
+
+
+def steps(draft):
+    if draft.get("transfer"):
+        return [("from_wallet","wallet","Откуда перевести",WALLET),
+                ("to_wallet","wallet","Куда перевести",WALLET)]
+    return [("wallet_id","wallet","Выберите счёт в RUB",WALLET),
+            ("category_id","category","Выберите категорию",CATEGORY)]
 
 
 async def advance(message, draft, page=0):
     data = draft["data"]
     nonce = draft["nonce"]
-    for field, title, state in [("wallet","Выберите счёт в RUB",WALLET),
-                                ("category","Выберите категорию",CATEGORY)]:
-        if field + "_id" in data:
+    for target, field, title, state in steps(draft):
+        if target in data:
             continue
-        options = list(draft[field].items())
+        options = [(i,name) for i,name in draft[field].items() if i != data.get("from_wallet")]
         buttons = [[InlineKeyboardButton(name, callback_data=f"{field}:{nonce}:{i}")]
                    for i, name in options[page:page+24]]
         nav = [InlineKeyboardButton(label, callback_data=f"page:{nonce}:{pos}")
@@ -294,7 +359,7 @@ async def advance(message, draft, page=0):
         await message.reply_text(title+" · отмена /cancel", reply_markup=InlineKeyboardMarkup(buttons),
                                  protect_content=True)
         return state
-    if not draft["quick"] and "description" not in data:
+    if not draft.get("transfer") and not draft["quick"] and "description" not in data:
         await message.reply_text("Введите комментарий или отправьте минус (-), чтобы пропустить.")
         return DESCRIPTION
     buttons = [[InlineKeyboardButton("Подтвердить", callback_data=f"save:{nonce}"),
@@ -307,6 +372,10 @@ async def advance(message, draft, page=0):
 
 def summary(draft):
     data = draft["data"]
+    if draft.get("transfer"):
+        return (f"Перевод · {data['amount']} RUB\n"
+                f"Откуда · {draft['wallet'][data['from_wallet']]}\n"
+                f"Куда · {draft['wallet'][data['to_wallet']]}")
     title = "Доход" if data["type"] == "income" else "Расход"
     return (f"{title} · {data['amount']} RUB · {draft['day']}\n"
             f"Категория · {draft['category'][data['category_id']]}\n"
@@ -323,7 +392,10 @@ async def choose(update, context):
     query = update.callback_query
     draft = context.user_data.get("draft")
     action, nonce, *args = query.data.split(":")
-    if not draft or nonce != draft["nonce"]:
+    if not draft:
+        await stale(update, context)
+        return ConversationHandler.END
+    if nonce != draft["nonce"]:
         return await stale(update, context)
     await acknowledge(query)
     message = update.effective_message
@@ -333,19 +405,25 @@ async def choose(update, context):
         return ConversationHandler.END
     if action == "save":
         context.user_data.pop("draft")
+        if draft.get("transfer"):
+            return await commit_transfer(update, draft)
         return await commit_entry(update, draft)
-    field = "wallet" if "wallet_id" not in draft["data"] else "category"
+    target,field = next((t,f) for t,f,_,_ in steps(draft) if t not in draft["data"])
     index = int(args[0])
     if action == "page" and index < len(draft[field]):
         return await advance(message, draft, index)
-    if action != field or index not in draft[field]:
+    if action != field or index not in draft[field] or index == draft["data"].get("from_wallet"):
         await message.reply_text("Используйте последний список или /cancel.")
         return None
-    draft["data"][field+"_id"] = index
+    draft["data"][target] = index
+    draft["nonce"] = secrets.token_hex(6)
     return await advance(message, draft)
 
 
 async def receive_description(update, context):
+    if "draft" not in context.user_data:
+        await update.message.reply_text("Срок ввода истёк. Начните заново через /menu.")
+        return ConversationHandler.END
     description = update.message.text.strip()
     if len(description) > 500:
         await update.message.reply_text("Сократите комментарий до 500 символов.")
@@ -461,7 +539,7 @@ async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text += "\n".join(expense) if expense else "—"
 
         await query.message.reply_text(
-            text,
+            text, protect_content=True, disable_web_page_preview=True,
             reply_markup=main_menu(),
         )
 
@@ -579,7 +657,7 @@ async def transactions(
             text = "\n".join(lines)
 
         await update.effective_message.reply_text(
-            text,
+            text, protect_content=True, disable_web_page_preview=True,
             reply_markup=main_menu(),
         )
 
@@ -632,7 +710,7 @@ async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if len(rows) > 8:
             buttons.append([InlineKeyboardButton("Далее →", callback_data=f"balance:{rows[7]['id']}")])
         buttons.append([InlineKeyboardButton("Открыть счета", url="https://app.sniper541.com/#wallets")])
-        await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons),
+        await message.reply_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(buttons), protect_content=True,
                                  disable_web_page_preview=True)
     except TelegramError:
         raise
@@ -641,12 +719,20 @@ async def balance(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.callback_query:
+        await acknowledge(update.callback_query)
     await update.effective_message.reply_text(
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
-        "/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
         "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
+
+
+async def unfinished(update, context):
+    if update.callback_query:
+        await acknowledge(update.callback_query)
+    await update.effective_message.reply_text("Сначала завершите текущий ввод или отправьте /cancel.")
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -681,6 +767,8 @@ def build(worker):
     transaction_handler = ConversationHandler(
         entry_points=[
             MessageHandler(filters.TEXT & ~filters.COMMAND & filters.Regex(r"^[+-]?[0-9]"), quick_entry),
+            CommandHandler("transfer", begin_transfer),
+            CallbackQueryHandler(begin_transfer, pattern="^transfer$"),
             CommandHandler(["income", "expense"], begin_transaction),
             CallbackQueryHandler(
                 begin_transaction,
@@ -706,6 +794,9 @@ def build(worker):
         },
         fallbacks=[
             CommandHandler("cancel", cancel),
+            CommandHandler(["income","expense","transfer"], unfinished),
+            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer)$"),
+            MessageHandler(filters.TEXT & ~filters.COMMAND, unfinished),
         ],
     )
 
@@ -722,6 +813,7 @@ def build(worker):
     application.add_handler(CommandHandler("balance", balance))
     application.add_handler(CallbackQueryHandler(balance, pattern=r"^balance:[0-9]{1,19}$"))
     application.add_handler(CommandHandler("help", help_menu))
+    application.add_handler(CallbackQueryHandler(help_menu, pattern="^help$"))
     application.add_handler(CommandHandler("history", transactions))
     application.add_handler(CommandHandler("stats", report))
     application.add_handler(CallbackQueryHandler(period_report, pattern=r"^period:(day|week|month|year)$"))
