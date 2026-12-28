@@ -64,7 +64,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finops-api
-          image: ghcr.io/sniper541/finops-api:b24e17fb64e03f562171fced12540b0d0b677a4e
+          image: ghcr.io/sniper541/finops-api:9e1d19dcafa5f0176d8863dcc74827509123feee
           imagePullPolicy: Always
 
           securityContext:
