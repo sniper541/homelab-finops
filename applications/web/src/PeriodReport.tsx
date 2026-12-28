@@ -1,49 +1,129 @@
 import { useState, useEffect } from "react";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, ChartNoAxesCombined, ChevronLeft, ChevronRight } from "lucide-react";
 import { getAccessToken } from "./auth";
 import { moneyText } from "./Wallets";
 import "./period.css";
 
-const periods = { day:"День", week:"Неделя", month:"Месяц", year:"Год" };
+const periods = { day:"День", week:"Неделя", month:"Месяц", quarter:"Квартал", half:"Полугодие", year:"Год", all:"Всё время", range:"Свои даты" };
 type Period = keyof typeof periods;
-type Total = { currency:string|null; count:number; income:string; expense:string; net:string };
-type Report = { start:string; end:string; timezone:string; totals:Total[] };
+type Point = {date:string; income:string; expense:string};
+type Total = {
+  currency:string|null; count:number; income:string; expense:string; net:string;
+  previous?:{start:string;end:string;expense:string;change:string}|null;
+  daily?:string|null; forecast?:string|null; largest_expense?:string;
+  groups?:{name:string;type:"income"|"expense";amount:string}[];
+  points?:Point[];step?:"month"|"day"|"year";
+};
+type Report = {start:string|null; end:string|null; timezone:string; totals:Total[]};
 
-export function reportPath(period:Period, date:string) {
+export function reportPath(period:Period, date:string, through="") {
   const params=new URLSearchParams({period});
-  if(date) params.set("on",date);
+  if(date && period!=="all") params.set("on",date);
+  if(period==="range" && through) params.set("through",through);
   return (import.meta.env.VITE_API_BASE_URL ?? "/api")+"/reports/period?"+params;
 }
 
 const day=(date:string)=>date.split("-").reverse().join(".");
 
-export function Results({data}:{data:Report}) {
+function Insights({row}:{row:Total}) {
+  const [kind,setKind]=useState<"income"|"expense">("expense");
+  const [chosen,pick]=useState<number>();
+  const money=(n:string)=>moneyText(n,row.currency??"").trim();
+  const groups=(row.groups??[]).filter(g=>g.type===kind);
+  const [offset,slide]=useState(0);
+  const [size,resize]=useState(8);
+  useEffect(()=>{
+    const mq=window.matchMedia("(min-width: 1200px)");
+    const change=()=>{ resize(mq.matches?14:8);slide(0);pick(undefined); };
+    change();
+    mq.addEventListener("change",change);
+    return ()=>mq.removeEventListener("change",change);
+  },[]);
+  const series=row.points??[];
+  const stop=series.length-offset;
+  const points=series.slice(Math.max(0,stop-size),stop);
+  const shift=(by:number)=>{slide(offset+by);pick(undefined)};
+  const peak=Math.max(1,...points.flatMap(p=>[Number(p.income),Number(p.expense)]));
+  const active=points[chosen??points.length-1];
+  const label=(p:Point)=>row.step==="year"?p.date.slice(0,4):row.step==="month"?day(p.date).slice(3):day(p.date);
+  const previous=row.previous;
   return <>
-    <p>{day(data.start)}{data.start!==data.end && " — "+day(data.end)} · {data.timezone}</p>
-    {!data.totals.length && <p>За этот период операций нет.</p>}
-    {data.totals.map(row=><div key={row.currency??"legacy"} className="period-row">
+    <div className="period-row">
       <div><small>Операций · {row.count}</small><strong>{row.currency??"Валюта не указана"}</strong></div>
       {(["income","expense","net"] as const).map((field,index)=>
-        <div key={field}><small>{["Доходы","Расходы","Разница"][index]}</small>
-          <strong className={field}>{moneyText(row[field],row.currency??"").trim()}</strong></div>)}
-    </div>)}
+        <div key={field}><small>{["Доходы","Расходы","Чистый поток"][index]}</small>
+          <strong className={field}>{money(row[field])}</strong></div>)}
+    </div>
+    {previous && <p className="compare-line">Расходы за {day(previous.start)} — {day(previous.end)} · {money(previous.expense)}
+      <b>Изменение {Number(previous.change)>0?"+":""}{money(previous.change)}</b></p>}
+    {!!row.count && <div className="insight-board">
+      <div>
+        <h3>Денежный поток</h3>
+        {active && <>
+          <p aria-live="polite">{label(active)} · <span className="flow-in">Доходы {money(active.income)}</span> · <span className="flow-out">Расходы {money(active.expense)}</span></p>
+          <div className="flow-track" role="group" aria-label="Динамика по активным интервалам">
+            {points.map((p,i)=><button type="button" key={p.date} onFocus={()=>pick(i)} onClick={()=>pick(i)}
+              onMouseEnter={()=>pick(i)} aria-pressed={p===active}
+              aria-label={label(p)+". Доходы "+money(p.income)+", расходы "+money(p.expense)}>
+              <i style={{height:Number(p.income)/peak*100+"%"}}/>
+              <i style={{height:Number(p.expense)/peak*100+"%"}}/>
+            </button>)}
+          </div>
+          <div className="flow-labels">
+            <button type="button" disabled={stop<=size} onClick={()=>shift(size)} aria-label="Раньше"><ChevronLeft size={16}/></button>
+            <small>{label(points[0])}{points.length>1 && " — "+label(points[points.length-1])}</small>
+            <button type="button" disabled={!offset} onClick={()=>shift(-size)} aria-label="Позже"><ChevronRight size={16}/></button>
+          </div>
+          <small>До 36 последних интервалов с операциями. Выберите столбец для просмотра.</small>
+        </>}
+      </div>
+      <div>
+        <h3>Ведущие категории</h3>
+        <div className="period-tabs" role="group" aria-label="Тип категорий">
+          {(["expense","income"] as const).map(k=><button type="button" key={k} aria-pressed={kind===k}
+            onClick={()=>setKind(k)}>{k==="income"?"Доходы":"Расходы"}</button>)}
+        </div>
+        {!groups.length && <p>Нет операций этого типа.</p>}
+        {groups.map(g=><div key={g.name} className="flow-category">
+          <div><span>{g.name}</span><b>{money(g.amount)}</b></div>
+          <meter aria-label={g.name} min="0" max={Number(row[kind])||1} value={Number(g.amount)}/>
+        </div>)}
+      </div>
+      <dl>
+        {row.daily!=null && <div><dt>В среднем в день</dt><dd>{money(row.daily)}</dd></div>}
+        {row.largest_expense!=null && <div><dt>Крупнейший расход</dt><dd>{money(row.largest_expense)}</dd></div>}
+        {Number(row.income)>0 && <div><dt>Доля накоплений</dt><dd>{(100*Number(row.net)/Number(row.income)).toFixed(1).replace(".",",")}%</dd></div>}
+        {row.forecast!=null && <div><dt>Прогноз расходов за месяц</dt><dd>{money(row.forecast)}</dd></div>}
+      </dl>
+    </div>}
+  </>;
+}
+
+export function Results({data}:{data:Report}) {
+  return <>
+    <p>{data.start?day(data.start):"Всё время"}{data.end && data.start!==data.end && " — "+day(data.end)} · {data.timezone}</p>
+    {!data.totals.length && <p>За этот период операций нет.</p>}
+    {data.totals.map(row=><Insights key={row.currency??"legacy"} row={row}/>)}
   </>;
 }
 
 export default function PeriodReport({refresh}:{refresh:object}) {
   const [period,choose]=useState<Period>("month");
   const [on,setOn]=useState("");
+  const [through,setThrough]=useState("");
   const [attempt,retry]=useState(0);
   const [data,setData]=useState<Report>();
   const [failed,setFailed]=useState(false);
+  const invalid=period==="range" && (!on||!through||on>through);
   useEffect(()=>{
     const controller=new AbortController();
     const {signal}=controller;
     setFailed(false);
     setData(undefined);
+    if(invalid) return;
     async function read() {
       const token=await getAccessToken();
-      const response=await fetch(reportPath(period,on),{signal,cache:"no-store",redirect:"error",
+      const response=await fetch(reportPath(period,on,through)+"&details=true",{signal,cache:"no-store",redirect:"error",
         headers:{Authorization:"Bearer "+token}});
       if(!response.ok) throw new Error();
       const report=await response.json();
@@ -51,22 +131,24 @@ export default function PeriodReport({refresh}:{refresh:object}) {
     }
     read().catch(()=>{if(!signal.aborted)setFailed(true)});
     return ()=>controller.abort();
-  },[period,on,attempt,refresh]);
+  },[period,on,through,attempt,refresh,invalid]);
   return <section className="period-report" id="reports" aria-labelledby="period-heading">
     <div className="period-toolbar">
-      <h2 id="period-heading"><CalendarDays aria-hidden="true"/>Отчёт за период</h2>
+      <h2 id="period-heading"><ChartNoAxesCombined aria-hidden="true"/>Аналитика</h2>
       <div className="period-tabs" role="group" aria-label="Интервал отчёта">
         {(Object.keys(periods) as Period[]).map(k=><button type="button" key={k}
           aria-pressed={period===k} onClick={()=>choose(k)}>{periods[k]}</button>)}
       </div>
-      <label>Дата внутри периода<input type="date" min="1900-01-01" max="9998-12-31"
-        value={on} onChange={e=>setOn(e.currentTarget.value)}/></label>
-      {on && <button className="ghost-button" onClick={()=>setOn("")}>Сегодня</button>}
+      {period!=="all" && <label><CalendarDays size={16}/>{period==="range"?"С":"Дата внутри периода"}<input type="date" min="1900-01-01" max="9998-12-31"
+        value={on} onChange={e=>setOn(e.currentTarget.value)}/></label>}
+      {period==="range" && <label>По<input type="date" min={on||"1900-01-01"} max="9998-12-31"
+        value={through} onChange={e=>setThrough(e.currentTarget.value)}/></label>}
+      {on && period!=="range" && period!=="all" && <button className="ghost-button" onClick={()=>setOn("")}>Сегодня</button>}
     </div>
     <div aria-live="polite">
-      {failed?<p role="alert">Не удалось загрузить отчёт. <button className="ghost-button"
+      {invalid?<p>Укажите начало и конец периода по порядку.</p>:failed?<p role="alert">Не удалось загрузить отчёт. <button className="ghost-button"
         onClick={()=>retry(i=>i+1)}>Повторить</button></p>:data?<Results data={data}/>:<p>Загружаем отчёт…</p>}
     </div>
-    <small>Все операции за период, кроме переводов и записей в корзине. Валюты учитываются отдельно.</small>
+    <small>Без переводов и корзины. Валюты разделены. Среднее по календарным дням, включая сегодняшний день для текущего периода. Прогноз по текущему темпу расходов.</small>
   </section>
 }

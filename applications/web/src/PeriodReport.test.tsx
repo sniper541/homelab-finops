@@ -16,3 +16,18 @@ it("keeps precise totals apart and dates local",()=>{
   expect(html).toContain("9 999 999 999 999 999,99 USD");
   expect(html).not.toContain("₽");
 });
+
+it("does not pass a stale date to all time and passes both range boundaries",()=>{
+  expect(reportPath("all","2024-12-01")).toMatch(/period=all$/);
+  expect(reportPath("range","2024-02-01","2024-02-29")).toMatch(/period=range&on=2024-02-01&through=2024-02-29$/);
+});
+
+it("renders an actual category and no fabricated projection",()=>{
+  const row={currency:"RUB",income:"100.00",expense:"25.00",net:"75.00",count:2,
+    groups:[{type:"expense" as const,name:"Food",amount:"25.00"}],
+    points:[{date:"2024-02-01",income:"100.00",expense:"25.00"}]};
+  const html=renderToStaticMarkup(<Results data={{start:null,end:null,timezone:"UTC",totals:[row]}}/>);
+  expect(html).toContain("Food");
+  expect(html).toContain("75,0%");
+  expect(html).not.toContain("Прогноз");
+});

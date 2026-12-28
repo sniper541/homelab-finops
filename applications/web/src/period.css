@@ -18,3 +18,30 @@
   .period-tabs button { flex:auto; padding:10px 6px; font-size:13px; }
   .period-tabs { width:100%; }
 }
+.period-report { min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.period-report h3 { font-weight:550; margin:0 0 14px; font-size:17px }
+.insight-board { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(0,1fr); gap:28px; margin:24px 0 }
+.insight-board>* { min-width:0 }
+.flow-track { display:flex; gap:4px; height:165px; overflow-x:auto; background:repeating-linear-gradient(to top,var(--line) 0 1px, transparent 1px 41px) }
+.flow-track button { padding:5px 2px 0; flex:1 1 0;min-width:0; border:0; border-radius:6px; background:transparent; display:flex; gap:2px; justify-content:center; align-items:flex-end; cursor:pointer }
+.flow-track button[aria-pressed=true] { background:#7abfff20 }
+.flow-track button:focus-visible { outline:2px solid var(--text);outline-offset:-2px }
+.flow-track i { width:42%;max-width:22px;border-radius:4px 4px 0 0;background:#88d9bf }
+.flow-track i+i { background:#ffb589 }
+.flow-in {color:#88d9bf}
+.flow-out {color:#ffb589}
+.flow-labels,.flow-category div,.compare-line {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.compare-line {border-left:2px solid #88d9bf;padding:6px 12px;background:var(--bg)}
+.flow-category {margin-top:14px;font-size:13px}
+.flow-category b,.compare-line b {font-weight:550;color:var(--text)}
+.flow-category meter {display:block;width:100%;height:10px;margin-top:5px;accent-color:#88d9bf}
+.flow-category meter::-webkit-meter-bar {background:var(--line);border:0}
+.flow-category meter::-webkit-meter-optimum-value {background:#88d9bf}
+.insight-board dl {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:18px;margin:0;padding-top:18px;border-top:1px solid var(--line)}
+.insight-board dt {font-size:13px;color:var(--muted)}
+.insight-board dd {margin:6px 0 0;font-size:17px;font-weight:550}
+@media(max-width:900px){.insight-board{grid-template-columns:minmax(0,1fr)}.period-toolbar label{max-width:100%}}
+.flow-labels {align-items:center;margin:10px 0}
+.flow-labels button {display:grid;place-items:center;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;width:32px;height:32px;cursor:pointer}
+.flow-labels button:disabled {opacity:.4;cursor:default}
+@media(max-width:620px){.insight-board dl{grid-template-columns:repeat(2,minmax(0,1fr))}.insight-board dd{font-size:15px}.flow-track{gap:2px}}

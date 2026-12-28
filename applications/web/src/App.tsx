@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  ArrowDownRight,
   ArrowRight,
-  ArrowUpRight,
   BarChart3,
   Bot,
   CalendarDays,
@@ -13,18 +11,16 @@ import {
   LockKeyhole,
   LogIn,
   LogOut,
-  PieChart,
   RefreshCcw,
   ShieldCheck,
-  Sparkles,
   UserRound,
   MonitorSmartphone,
   Wallet
 } from "lucide-react";
 import AccountLink from "./AccountLink";
-import { getDashboardData, MissingProfile } from "./api";
+import { getDashboardData, MissingProfile, type Holding } from "./api";
 import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
-import Wallets from "./Wallets";
+import Wallets, { moneyText } from "./Wallets";
 import PeriodReport from "./PeriodReport";
 import HistoryPanel from "./HistoryPanel";
 import PersonalData from "./PersonalData";
@@ -34,17 +30,12 @@ import Planning from "./Planning";
 import CsvImport from "./CsvImport";
 import AuthScreen from "./AuthScreen";
 import {
-  formatCurrency,
-  getCategoryTotals,
-  getMonthlyTrend,
-  getSavingsRate,
   type Category,
-  type Summary,
   type Transaction
 } from "./domain";
 
 type DashboardState = {
-  summary: Summary;
+  holdings: Holding[];
   transactions: Transaction[];
   categories: Category[];
   isFallback: boolean;
@@ -52,7 +43,7 @@ type DashboardState = {
 
 
 const defaultState: DashboardState = {
-  summary: { income: 0, expense: 0, balance: 0 },
+  holdings: [],
   transactions: [],
   categories: [],
   isFallback: false
@@ -60,105 +51,6 @@ const defaultState: DashboardState = {
 
 function Pill({ children }: { children: ReactNode }) {
   return <span className="pill">{children}</span>;
-}
-
-function StatCard({
-  label,
-  value,
-  helper,
-  tone,
-  icon
-}: {
-  label: string;
-  value: string;
-  helper: string;
-  tone: "income" | "expense" | "balance";
-  icon: ReactNode;
-}) {
-  return (
-    <article className={`stat-card stat-card--${tone}`}>
-      <div className="stat-card__icon">{icon}</div>
-      <div>
-        <p>{label}</p>
-        <strong>{value}</strong>
-        <span>{helper}</span>
-      </div>
-    </article>
-  );
-}
-
-function TrendChart({ transactions }: { transactions: Transaction[] }) {
-  const trend = getMonthlyTrend(transactions);
-  const maxValue = Math.max(...trend.flatMap((item) => [item.income, item.expense]), 1);
-
-  return (
-    <section className="panel panel--wide" id="analytics">
-      <div className="panel__header">
-        <div>
-          <h2>Динамика за 6 месяцев</h2>
-        </div>
-        <BarChart3 aria-hidden="true" />
-      </div>
-
-      <div className="chart-legend" aria-label="Легенда графика">
-        <span>Доходы</span><span>Расходы</span>
-      </div>
-      <div className="trend-chart">
-        {trend.map((item) => (
-          <div className="trend-chart__item" key={item.label}>
-            <div className="trend-chart__bars">
-              <span
-                className="trend-chart__bar trend-chart__bar--income"
-                style={{ height: `${Math.max((item.income / maxValue) * 100, 4)}%` }}
-                title={`Доход: ${formatCurrency(item.income)}`}
-              />
-              <span
-                className="trend-chart__bar trend-chart__bar--expense"
-                style={{ height: `${Math.max((item.expense / maxValue) * 100, 4)}%` }}
-                title={`Расход: ${formatCurrency(item.expense)}`}
-              />
-            </div>
-            <span>{item.label}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function CategoryBreakdown({ transactions }: { transactions: Transaction[] }) {
-  const totals = getCategoryTotals(transactions).filter((item) => item.type === "expense").slice(0, 5);
-  const topShare = Math.round((totals[0]?.share ?? 0) * 100);
-
-  return (
-    <section className="panel">
-      <div className="panel__header">
-        <div>
-          <h2>Куда уходят деньги</h2>
-        </div>
-        <PieChart aria-hidden="true" />
-      </div>
-
-      <div className="category-orbit" style={{ "--share": `${topShare}%` } as React.CSSProperties}>
-        <span>{topShare}%</span>
-        <small>главная категория</small>
-      </div>
-
-      <div className="category-list">
-        {totals.map((item) => (
-          <div className="category-row" key={item.name}>
-            <div className="category-row__meta">
-              <span>{item.name}</span>
-              <strong>{formatCurrency(item.amount)}</strong>
-            </div>
-            <div className="category-row__track">
-              <span style={{ width: `${Math.round(item.share * 100)}%` }} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 function Dashboard({
@@ -172,7 +64,7 @@ function Dashboard({
   onLogout: () => void;
   onRefresh: () => void;
 }) {
-  const savingsRate = getSavingsRate(dashboard.summary);
+  const accountCount = dashboard.holdings.reduce((n,h)=>n+h.accounts,0);
   const operationCount = dashboard.transactions.length;
   const activeCategories = useMemo(
     () => dashboard.categories.filter((category) => category.is_active !== false).length,
@@ -197,7 +89,7 @@ function Dashboard({
             <LayoutDashboard aria-hidden="true" />
             Обзор
           </a>
-          <a href="#analytics">
+          <a href="#reports">
             <BarChart3 aria-hidden="true" />
             Аналитика
           </a>
@@ -205,9 +97,9 @@ function Dashboard({
             <Clock3 aria-hidden="true" />
             История
           </a>
-          <a href="#reports">
-            <ShieldCheck aria-hidden="true" />
-            Отчеты
+          <a href="#plans-heading">
+            <CalendarDays aria-hidden="true" />
+            Планы и лимиты
           </a>
           <a href={profileUrl} target="_blank" rel="noopener noreferrer" title="Открыть профиль Keycloak в новой вкладке">
             <UserRound aria-hidden="true" />
@@ -245,53 +137,25 @@ function Dashboard({
           </div>
         </header>
 
-        <div className="overview-grid">
-        <section className="hero-band" aria-label="Баланс">
+        <section className="hero-band holdings" aria-label="Остатки на активных счетах">
           <div className="hero-band__copy">
-            <Pill>
-              <Sparkles aria-hidden="true" />
-              Личный кабинет
-            </Pill>
-            <span className="balance-label">Баланс</span>
-            <h2 className="balance-value">{formatCurrency(dashboard.summary.balance)}</h2>
-            <span className="balance-caption">Доходы за вычетом расходов за всё время.</span>
-            <p>
-              Начальные остатки и переводы между своими счетами не влияют на этот итог.
-              Остаток каждого счёта показан в разделе «Счета».
-            </p>
+            <span className="balance-label">На активных счетах</span>
+            {isLoading && !accountCount ? <p role="status">Загружаем остатки…</p> :
+              dashboard.holdings.length ? dashboard.holdings.map(h=>
+                <h2 className="balance-value" key={h.currency}>{moneyText(h.balance,h.currency)}</h2>
+              ) : <p>Остатки появятся после добавления первого счёта.</p>}
+            <span className="balance-caption">С учётом начальных сумм и переводов. Операции без счёта исключены.</span>
           </div>
-          <div className="hero-meter" aria-label="Процент накоплений">
-            <span>{savingsRate}%</span>
-            <small>остается после расходов</small>
-          </div>
+          <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true"/>Счета · {accountCount}</a>
         </section>
 
-        <section className="stats-grid" aria-label="Финансовая сводка">
-          <StatCard
-            label="Доходы"
-            value={formatCurrency(dashboard.summary.income)}
-            helper="За всё время"
-            tone="income"
-            icon={<ArrowUpRight aria-hidden="true" />}
-          />
-          <StatCard
-            label="Расходы"
-            value={formatCurrency(dashboard.summary.expense)}
-            helper="За всё время"
-            tone="expense"
-            icon={<ArrowDownRight aria-hidden="true" />}
-          />
-        </section>
-        </div>
-
+        <PeriodReport refresh={dashboard} />
         <Wallets refresh={dashboard} categories={dashboard.categories} onRefresh={onRefresh} />
         <CategoryLibrary items={dashboard.categories} onRefresh={onRefresh}/>
         <CsvImport onRefresh={onRefresh}/>
-        <PeriodReport refresh={dashboard} />
         <Planning categories={dashboard.categories} refresh={dashboard} onRefresh={onRefresh}/>
         <section className="dashboard-grid">
-          <TrendChart transactions={dashboard.transactions} />
-          <CategoryBreakdown transactions={dashboard.transactions} />
+
           <HistoryPanel categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
 
           <section className="panel">

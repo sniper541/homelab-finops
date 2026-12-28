@@ -1,12 +1,13 @@
-import type { Category, Summary, Transaction } from "./domain";
+import type { Category, Transaction } from "./domain";
 import { AuthenticationError, getAccessToken } from "./auth";
 
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 export class MissingProfile extends AuthenticationError {}
 
+export type Holding = {currency:string; accounts:number; balance:string};
 type DashboardData = {
-  summary: Summary;
+  holdings: Holding[];
   transactions: Transaction[];
   categories: Category[];
   isFallback: boolean;
@@ -14,6 +15,7 @@ type DashboardData = {
 
 async function getJson<T>(path: string, token: string): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
+    cache:"no-store",redirect:"error",
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${token}`
@@ -37,14 +39,14 @@ async function getJson<T>(path: string, token: string): Promise<T> {
 export async function getDashboardData(): Promise<DashboardData> {
   const token = await getAccessToken();
   try {
-    const [summary, transactions, categories] = await Promise.all([
-      getJson<Summary>("/reports/summary", token),
+    const [holdings, transactions, categories] = await Promise.all([
+      getJson<Holding[]>("/wallets/totals", token),
       getJson<Transaction[]>("/transactions?limit=100", token),
       getJson<Category[]>("/categories", token)
     ]);
 
     return {
-      summary,
+      holdings,
       transactions,
       categories,
       isFallback: false

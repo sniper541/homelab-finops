@@ -189,3 +189,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--terracotta); ou
   .amount { grid-column: 2; }
   .dashboard-message { margin: 12px 20px; }
 }
+.content .holdings {display:flex;justify-content:space-between;align-items:center;gap:22px;flex-wrap:wrap;padding:26px 30px;background:linear-gradient(112deg,#18334a,#13202d);border:1px solid #2d4960;border-radius:20px;margin-bottom:22px}
+.holdings .hero-band__copy {min-width:0;flex:1 1 420px}
+.holdings .balance-value {font-size:clamp(28px,4vw,50px);font-weight:550;letter-spacing:-.04em;margin:8px 0;overflow-wrap:anywhere;line-height:1.15}
+.holdings .balance-caption,.holdings .balance-label {font-size:14px;color:#c4d9e8}
+@media(max-width:620px){.content .holdings{padding:18px}}

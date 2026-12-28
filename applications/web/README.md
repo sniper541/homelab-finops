@@ -66,3 +66,5 @@ A 403 with the specific unlinked-profile response offers the bot proof screen, n
 
 ## Импорт операций
 UTF-8, до 128 КиБ и 100 строк данных. Заголовок date;type;category;amount;description. Разделитель точка с запятой. Дата ГГГГ-ММ-ДД, вид income или expense, существующая активная категория с точным названием, положительная сумма до копеек и необязательный комментарий. Дата фиксируется в полдень по профилю. Перед записью проверить весь список. Предпросмотр действует 10 минут. Отмена не создаёт проводок. В БД остаётся техническая квитанция, файл не сохраняется.
+
+Overview requires API b24e17f or newer. The hero uses /wallets/totals per currency for active accounts. Analytics uses /reports/period with details=true. The chart pages through up to 36 active intervals per currency. The list of 100 recent records is independent from report calculations.
