@@ -1,6 +1,7 @@
 import {expect,it,vi} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
-vi.mock("./auth",()=>({keycloak:{hasResourceRole:()=>false}}));
+const auth=vi.hoisted(()=>({hasResourceRole:vi.fn(()=>false)}));
+vi.mock("./auth",()=>({keycloak:{hasResourceRole:auth.hasResourceRole}}));
 import Administration,{Counters} from "./Administration";
 
 it("hides admin actions and does not render a pair by default",()=>{
@@ -9,7 +10,18 @@ it("hides admin actions and does not render a pair by default",()=>{
   expect(html).toContain("Проверить текущий вход");
   expect(html).not.toContain("Открыть сводку");
   expect(html).not.toContain("Открыть журнал аудита");
+  expect(html).not.toContain("Инфраструктурные сервисы");
   expect(html).not.toContain("<code");
+});
+
+it("shows infrastructure links only in the Owner section and keeps each service authorization separate",()=>{
+  auth.hasResourceRole.mockReturnValue(true);
+  const html=renderToStaticMarkup(<Administration/>);
+  expect(html).toContain("Инфраструктурные сервисы");
+  expect(html).toContain("https://grafana.sniper541.com/");
+  expect(html).toContain("https://vault.sniper541.com/ui/");
+  expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+  auth.hasResourceRole.mockReturnValue(false);
 });
 
 it("distinguishes enabled profiles from recent sign-ins and displays no ledger",()=>{

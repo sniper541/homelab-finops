@@ -24,6 +24,23 @@ export function Counters({data}:{data:Counts}) {
   </section>;
 }
 
+function InfrastructureLinks(){
+  const services=[
+    {label:"Grafana",href:"https://grafana.sniper541.com/"},
+    {label:"Argo CD",href:"https://argocd.sniper541.com/"},
+    {label:"Vault",href:"https://vault.sniper541.com/ui/"},
+    {label:"Keycloak",href:"https://auth.sniper541.com/realms/finops/account/"},
+    {label:"Kafka UI",href:"https://kafka.sniper541.com/"},
+  ];
+  return <section aria-label="Инфраструктурные сервисы">
+    <h3>Инфраструктурные сервисы</h3>
+    <p>Каждый сервис использует собственную авторизацию.</p>
+    <ul>{services.map(service=><li key={service.href}>
+      <a href={service.href} target="_blank" rel="noopener noreferrer">{service.label}</a>
+    </li>)}</ul>
+  </section>;
+}
+
 export default function Administration(){
   const [code,show]=useState("");
   const [counts,setCounts]=useState<Counts>();
@@ -71,6 +88,7 @@ export default function Administration(){
         disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button></>}
     </>}
+    {keycloak.hasResourceRole?.("finops-owner","finops-api") && <InfrastructureLinks/>}
     {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
     {counts && <Counters data={counts}/>}
     {audit && <section aria-label="Журнал аудита">
