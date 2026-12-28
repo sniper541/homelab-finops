@@ -50,3 +50,7 @@ AND c.request_id=r.request_id AND c.action='privacy.cancel');
 
 ### Read-only интеграционный статус, этап 26
 Owner status endpoint читает агрегированные метрики API, Telegram Bot, PostgreSQL и 5xx из уже существующего Prometheus. Не читает ledger, не меняет БД и не обращается к Kubernetes API. При отсутствующей метрике возвращает unknown/partial; endpoint доступен только подтверждённому Owner со свежей MFA и пишет действие в существующий audit log.
+
+
+### Telegram Bot activity, stage 26
+Считать запросы только после аутентификации выделенной служебной идентичности Telegram Bot; агрегировать в Prometheus за скользящие 5 минут. Не добавлять метки с Telegram ID, username, route или другими данными пользователей. Новые таблицы и listener не нужны.

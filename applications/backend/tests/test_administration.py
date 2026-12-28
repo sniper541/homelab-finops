@@ -87,12 +87,14 @@ async def test_owner_status_is_bounded_and_fails_unknown(client,users,issue_toke
             return 1
         if "finops_http_requests_total" in query:
             return 3
+        if "finops_bot_authenticated_api_requests_total" in query:
+            return 7
         return None
     monkeypatch.setattr(admin,"prometheus_value",metrics)
     result=await client.get("/admin/status",headers=session())
     assert result.status_code==200 and "no-store" in result.headers["cache-control"]
     assert result.json()=={"monitoring":"available","api":"healthy","telegram_bot":"healthy",
-                           "postgresql":"healthy","api_5xx_5m":3}
+                           "telegram_bot_requests_5m":7,"postgresql":"healthy","api_5xx_5m":3}
     with get_connection() as db:
         assert db.execute("SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.status' AND result='allowed'",
                           (users[0]["id"],)).fetchone()[0]==1
@@ -101,7 +103,7 @@ async def test_owner_status_is_bounded_and_fails_unknown(client,users,issue_toke
     partial=await client.get("/admin/status",headers=session())
     assert partial.status_code==200
     assert partial.json()=={"monitoring":"partial","api":"unknown","telegram_bot":"unknown",
-                            "postgresql":"unknown","api_5xx_5m":None}
+                            "telegram_bot_requests_5m":None,"postgresql":"unknown","api_5xx_5m":None}
 
 
 @pytest.mark.anyio

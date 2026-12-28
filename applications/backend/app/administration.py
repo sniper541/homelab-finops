@@ -100,11 +100,14 @@ def status(response: Response, claims=Depends(verify_access_token), user=Depends
     postgres_up = prometheus_value("min(pg_up)")
     api_errors = prometheus_value(
         'sum(increase(finops_http_requests_total{status=~"5.."}[5m])) or vector(0)')
-    values = (api_replicas, bot_replicas, postgres_up, api_errors)
+    bot_activity = prometheus_value(
+        "sum(increase(finops_bot_authenticated_api_requests_total[5m])) or vector(0)")
+    values = (api_replicas, bot_replicas, postgres_up, api_errors, bot_activity)
     return {
         "monitoring": "available" if all(value is not None for value in values) else "partial",
         "api": integration_state(api_replicas),
         "telegram_bot": integration_state(bot_replicas),
+        "telegram_bot_requests_5m": None if bot_activity is None else round(bot_activity, 2),
         "postgresql": integration_state(postgres_up),
         "api_5xx_5m": None if api_errors is None else round(api_errors, 2),
     }
