@@ -21,6 +21,7 @@ from telegram.ext import (
     MessageHandler,
     filters,
 )
+import catalog
 import asyncio
 import logging
 from uuid import NAMESPACE_URL, uuid5
@@ -561,55 +562,14 @@ async def plans(update, context):
 
 
 
-async def categories(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await acknowledge(query)
+async def categories(update, context):
+    return await catalog.editor(update, context, api_request, acknowledge, main_menu)
 
-    telegram_id = await ensure_user(update, context)
 
-    try:
-        result = await api_request(
-            "GET",
-            "/categories",
-            telegram_id=telegram_id,
-        )
-
-        if not result:
-            text = "Категорий пока нет."
-        else:
-            income = []
-            expense = []
-
-            for category in result:
-                line = (
-                    f"{category.get('icon') or '📁'} "
-                    f"{category['name']}"
-                )
-
-                if category["type"] == "income":
-                    income.append(line)
-                else:
-                    expense.append(line)
-
-            text = "📂 Категории\n\n"
-
-            text += "💰 Доходы:\n"
-            text += "\n".join(income) if income else "—"
-            text += "\n\n💸 Расходы:\n"
-            text += "\n".join(expense) if expense else "—"
-
-        await query.message.reply_text(
-            text, protect_content=True, disable_web_page_preview=True,
-            reply_markup=main_menu(),
-        )
-
-    except TelegramError:
-        raise
-    except Exception:
-        await query.message.reply_text(
-            "Не удалось получить категории.",
-            reply_markup=main_menu(),
-        )
+async def close_catalog(update, context):
+    context.user_data.pop(catalog.STATE, None)
+    await update.message.reply_text("Редактор закрыт.", reply_markup=main_menu())
+    return ConversationHandler.END
 
 
 PERIODS = {"day":"День", "week":"Неделя", "month":"Месяц", "year":"Год"}
@@ -783,7 +743,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await acknowledge(update.callback_query)
     await update.effective_message.reply_text(
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
-        "/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
         "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         reply_markup=main_menu(),
     )
@@ -832,6 +792,8 @@ def build(worker):
 
     transaction_handler = ConversationHandler(
         entry_points=[
+            CommandHandler("categories", categories),
+            CallbackQueryHandler(categories, pattern="^categories$"),
             CommandHandler("resume", resume),
             MessageHandler(filters.TEXT & ~filters.COMMAND & filters.Regex(r"^[+-]?[0-9]"), quick_entry),
             CommandHandler("transfer", begin_transfer),
@@ -843,6 +805,13 @@ def build(worker):
             ),
         ],
         states={
+            catalog.STATE: [
+                CommandHandler("cancel", close_catalog),
+                CommandHandler("categories", categories),
+                CommandHandler("resume", unfinished),
+                CallbackQueryHandler(categories, pattern="^(categories$|cat:)"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, categories),
+            ],
             AMOUNT: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,
@@ -862,8 +831,8 @@ def build(worker):
         fallbacks=[
             CommandHandler("cancel", cancel),
             CommandHandler("resume", resume),
-            CommandHandler(["income","expense","transfer"], unfinished),
-            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer)$"),
+            CommandHandler(["income","expense","transfer","categories"], unfinished),
+            CallbackQueryHandler(unfinished, pattern="^(add_income|add_expense|transfer|categories)$"),
             MessageHandler(filters.TEXT & ~filters.COMMAND, unfinished),
         ],
     )
@@ -888,9 +857,7 @@ def build(worker):
     application.add_handler(CommandHandler("settings", settings))
     application.add_handler(CommandHandler("cancel", cancel))
 
-    application.add_handler(
-        CallbackQueryHandler(categories, pattern="^categories$")
-    )
+    application.add_handler(CallbackQueryHandler(stale, pattern="^cat:"))
     application.add_handler(
         CallbackQueryHandler(report, pattern="^report$")
     )

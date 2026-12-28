@@ -151,6 +151,56 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert sorted(r["amount_text"] for r in rows)==["15.77","4.55"]
         assert (await client.get("/transactions",headers=other)).json()==[]
 
+        async def click(action):
+            key = next(x for x in buttons if ":"+action+":" in x)
+            assert len(key.encode()) <= 64
+            await dispatch(200+len(replies),key,True)
+            return key
+
+        await dispatch(180,"/categories")
+        await click("expense")
+        await click("new")
+        await dispatch(181,"Тест покупки")
+        await click("icons")
+        await click("icon")
+        await click("color")
+        assert "Создать?" in replies[-1]
+        async def library():
+            return (await client.get("/categories",headers=owner)).json()
+        assert not any(c["name"]=="Тест покупки" for c in await library())
+        save_category = await click("save")
+        assert "Готово" in replies[-1]
+        await dispatch(182,save_category,True)
+        assert "устарела" in replies[-1]
+        created = [c for c in await library() if c["name"]=="Тест покупки"]
+        assert len(created)==1 and created[0]["icon"]=="🎬" and created[0]["color"]=="#18765A"
+        assert not (await client.get("/categories",headers=other)).json()
+        await dispatch(183,"categories",True)
+        await click("expense")
+        await click("item")
+        first = next(c for c in await library() if c["type"]=="expense")
+        await click("rename")
+        await dispatch(184,"Старое название")
+        assert (await client.patch("/categories/"+str(first["id"]),headers=owner,
+            json={"name":"A Web change","version":first["version"]})).status_code==200
+        await click("save")
+        assert "актуальность" in replies[-1]
+        assert next(c for c in await library() if c["id"]==first["id"])["name"]=="A Web change"
+        await dispatch(185,"/categories")
+        await click("expense")
+        await click("item")
+        await click("archive")
+        await click("save")
+        assert "Готово" in replies[-1]
+        await dispatch(186,"/categories")
+        await click("expense")
+        await click("toggle")
+        await click("item")
+        await click("restore")
+        await click("save")
+        assert "Готово" in replies[-1]
+        assert any(c["id"]==first["id"] for c in await library())
+
         # A separate synthetic Telegram-only account, never the existing owner.
         import time
         from app.database import get_connection

@@ -11,6 +11,7 @@ from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
 from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
+from app import categories as library
 from app.categories import defaults as default_categories, get_categories, router as categories_router
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
@@ -458,8 +459,31 @@ def auth_me(response: Response, current_user: dict = Depends(get_current_user)):
 # Separate authenticated service routes reuse the same ownership-enforcing operations.
 # Neither browsers nor the bot can choose an internal FinOps user_id.
 @bot.get("/categories")
-def bot_categories(type: str | None = None, user: dict = Depends(get_bot_user)):
-    return get_categories(type=type, current_user=user)
+def bot_categories(type: str | None = None, archived: bool = False, user: dict = Depends(get_bot_user)):
+    return get_categories(type=type, current_user=user, archived=archived)
+
+
+@bot.post("/categories")
+def bot_create_category(payload: library.CategoryCreateRequest, user: dict = Depends(get_bot_user)):
+    return library.create(payload, user)
+
+
+@bot.patch("/categories/{category_id}")
+def bot_edit_category(category_id: int, payload: library.CategoryUpdateRequest,
+                      user: dict = Depends(get_bot_user)):
+    if not payload.version:
+        raise HTTPException(422, "Category version required")
+    return library.patch(category_id, payload, user)
+
+
+@bot.delete("/categories/{category_id}")
+def bot_archive_category(category_id: int, version: AwareDatetime, user: dict = Depends(get_bot_user)):
+    return library.visibility(user["id"], category_id, False, version)
+
+
+@bot.post("/categories/{category_id}/restore")
+def bot_restore_category(category_id: int, version: AwareDatetime, user: dict = Depends(get_bot_user)):
+    return library.visibility(user["id"], category_id, True, version)
 
 
 @bot.get("/transactions")
