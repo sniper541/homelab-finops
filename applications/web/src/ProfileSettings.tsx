@@ -1,3 +1,4 @@
+import Administration from "./Administration";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "./auth";
 import "./personal.css";
@@ -72,6 +73,7 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
         <button className="primary-button" disabled={busy}>Сохранить профиль</button>
       </form>}
       <button className="ghost-button" disabled={busy} onClick={()=>run("load")}>{pref?"Загрузить заново":"Открыть настройки"}</button>
+      <Administration/>
     </article>
     <article>
       <h2>Удаление данных</h2>

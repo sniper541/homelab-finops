@@ -1,0 +1,19 @@
+import {expect,it,vi} from "vitest";
+import {renderToStaticMarkup} from "react-dom/server";
+vi.mock("./auth",()=>({keycloak:{hasResourceRole:()=>false}}));
+import Administration,{Counters} from "./Administration";
+
+it("hides admin actions and does not render a pair by default",()=>{
+  const html=renderToStaticMarkup(<Administration/>);
+  expect(html).toContain("Показать код пары");
+  expect(html).not.toContain("Открыть сводку");
+  expect(html).not.toContain("<code");
+});
+
+it("distinguishes enabled profiles from recent sign-ins and displays no ledger",()=>{
+  const data={users:5,enabled:4,new_7d:1,transactions:17,registrations_utc:[{day:"2026-01-03",count:1}],name:"Private"};
+  const html=renderToStaticMarkup(<Counters data={data}/>);
+  expect(html).toContain("Включённые профили");
+  expect(html).toContain("2026-01-03");
+  expect(html).not.toContain("Private");
+});

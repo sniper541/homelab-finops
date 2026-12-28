@@ -16,6 +16,7 @@ from app import categories as library
 from app.categories import defaults as default_categories, get_categories, router as categories_router
 from app.tags import clean_tags, replace_tags
 from app.period import period_router
+from app.administration import router as administration_router
 from app.csv_import import router as csv_router
 from app.planning import router as planning_router
 from app import preferences as profile
@@ -33,6 +34,7 @@ def reject_identity_override(request: Request):
 app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override)], lifespan=metrics_lifespan)
 app.add_middleware(HTTPMetrics)
 app.include_router(link_router)
+app.include_router(administration_router)
 app.include_router(drafts_router)
 app.include_router(preferences_router)
 app.include_router(planning_router)

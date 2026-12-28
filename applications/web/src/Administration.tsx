@@ -1,0 +1,63 @@
+import {useEffect,useRef,useState} from "react";
+import {keycloak} from "./auth";
+import {ledgerRequest} from "./Wallets";
+
+type Counts={users:number;enabled:number;new_7d:number;transactions:number;
+  registrations_utc:{day:string;count:number}[]};
+
+export function Counters({data}:{data:Counts}) {
+  return <section aria-label="Статистика FinOps">
+    <h3>Сводка FinOps</h3>
+    <dl>
+      <dt>Всего профилей</dt><dd>{data.users}</dd>
+      <dt>Включённые профили</dt><dd>{data.enabled}</dd>
+      <dt>Новые за 7 дней</dt><dd>{data.new_7d}</dd>
+      <dt>Операции вне корзины</dt><dd>{data.transactions}</dd>
+    </dl>
+    <h4>Дни с регистрациями за 30 дней · UTC</h4>
+    {data.registrations_utc.map(r=><p key={r.day}>{r.day} · {r.count}</p>)}
+  </section>;
+}
+
+export default function Administration(){
+  const [code,show]=useState("");
+  const [counts,setCounts]=useState<Counts>();
+  const [failed,fail]=useState(false);
+  const [busy,wait]=useState(false);
+  const pending=useRef<AbortController | null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  useEffect(()=>{
+    if(!code&&!counts)return;
+    const hide=()=>{show("");setCounts(undefined)};
+    const timer=setTimeout(hide,120000);
+    window.addEventListener("pagehide",hide);
+    return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",hide)};
+  },[code,counts]);
+  async function request(target:"pair"|"summary"){
+    const controller=new AbortController();
+    pending.current=controller;
+    wait(true);fail(false);
+    try {
+      const result=await ledgerRequest("/admin/"+target,{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(target==="summary")setCounts(result);
+      else if(typeof result.code==="string" && /^[0-9a-f]{64}$/.test(result.code))show(result.code);
+      else fail(true);
+    } catch { if(!controller.signal.aborted)fail(true) }
+    finally { if(!controller.signal.aborted)wait(false) }
+  }
+  return <details onToggle={e=>{
+    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);fail(false)}
+  }}>
+    <summary>Проверка привязки</summary>
+    <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
+    {code||counts?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined)}}>Скрыть</button>:<>
+      <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
+      {keycloak.hasResourceRole?.("finops-owner","finops-api") && <button type="button" className="ghost-button"
+        disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button>}
+    </>}
+    {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
+    {counts && <Counters data={counts}/>}
+    {failed && <p role="alert">Доступ не подтверждён. Проверьте привязку Telegram и сеанс входа.</p>}
+  </details>;
+}

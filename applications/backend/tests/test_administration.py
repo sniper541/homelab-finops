@@ -1,0 +1,41 @@
+import time
+import pytest
+from app import administration as admin
+from app.database import get_connection
+
+
+@pytest.mark.anyio
+async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
+    pin = tmp_path/"approved"
+    monkeypatch.setattr(admin,"OWNER_PIN",pin)
+    now = int(time.time())
+    def session(index=0,role="finops-owner",**overrides):
+        claims = dict(resource_access={"finops-api":{"roles":[role]}},acr="2",amr=["pwd","otp"],auth_time=now)
+        claims.update(overrides)
+        return {"Authorization":"Bearer "+issue_token(users[index]["sub"],**claims)}
+    url="/admin/summary"
+    assert (await client.get(url)).status_code==401
+    owner=session()
+    assert (await client.get(url,headers=owner)).status_code==403
+    pair=await client.get("/admin/pair",headers=session(role="user"))
+    assert pair.status_code==200 and "no-store" in pair.headers["cache-control"]
+    assert set(pair.json())=={"code"}
+    assert (await client.get("/admin/pair",headers=session(azp="finops-bot"))).status_code==403
+    pin.write_text(pair.json()["code"])
+    for headers in [session(1),session(role="user"),session(role="finops-support"),session(role="finops-admin"),
+                    session(azp="finops-bot"),session(azp="other"),session(acr="1"),session(amr=["pwd"]),
+                    session(auth_time=now-310),session(auth_time=now+100),session(auth_time=True),
+                    session(amr="otp pwd"),session(act={}),session(resource_access={}),
+                    session(resource_access={"finops-api":{"roles":"finops-owner"}})]:
+        assert (await client.get(url,headers=headers)).status_code==403
+    assert (await client.get(url+"?user_id=1",headers=owner)).status_code==422
+    result=await client.get(url,headers=owner)
+    assert result.status_code==200 and "no-store" in result.headers["cache-control"]
+    assert set(result.json())=={"users","enabled","transactions","new_7d","registrations_utc"}
+    assert result.json()["users"]>=2
+    with get_connection() as db:
+        assert db.execute("""SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.summary'
+                             AND result='allowed'""",(users[0]["id"],)).fetchone()[0]==1
+        db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s",(users[0]["id"],))
+    assert (await client.get(url,headers=owner)).status_code==403
+    assert (await client.get("/admin/pair",headers=owner)).status_code==403

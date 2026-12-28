@@ -1,6 +1,6 @@
 import {it,expect,vi,afterEach} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
-vi.mock("./auth",()=>({getAccessToken:async()=>"synthetic"}));
+vi.mock("./auth",()=>({keycloak:{hasResourceRole:()=>false},getAccessToken:async()=>"synthetic"}));
 import ProfileSettings,{personalApi} from "./ProfileSettings";
 afterEach(()=>vi.unstubAllGlobals());
 it("never loads or submits private settings on mount",()=>{

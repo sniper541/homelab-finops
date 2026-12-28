@@ -1,0 +1,76 @@
+"""Private administrative counters. No provisioning, impersonation or ledger access."""
+from hashlib import sha256
+from hmac import compare_digest
+from pathlib import Path
+from time import time
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+
+from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verify_access_token
+from app.database import get_connection
+
+router = APIRouter(prefix="/admin", tags=["Administration"])
+OWNER_PIN = Path("/vault/secrets/finops-owner.sha256")
+
+
+def pair_code(sub, telegram_id):
+    return sha256(f"finops-owner-v1|{KEYCLOAK_ISSUER}|{sub}|{telegram_id}".encode()).hexdigest()
+
+
+def may_read_summary(claims, user):
+    if (claims.get("azp") != "finops-web" or claims.get("sub") != str(user["keycloak_sub"])
+            or not user["telegram_id"] or "act" in claims):
+        return False
+    access = claims.get("resource_access")
+    client = access.get(KEYCLOAK_AUDIENCE) if isinstance(access, dict) else None
+    roles = client.get("roles") if isinstance(client, dict) else None
+    if not isinstance(roles, list) or "finops-owner" not in roles or "telegram-bot" in roles:
+        return False
+    methods = claims.get("amr")
+    when = claims.get("auth_time")
+    if (claims.get("acr") != "2" or not isinstance(methods, list)
+            or "pwd" not in methods or "otp" not in methods
+            or type(when) is not int or not 0 <= time()-when <= 300):
+        return False
+    try:
+        approved = OWNER_PIN.read_bytes().strip()
+    except OSError:
+        return False
+    return compare_digest(approved, pair_code(claims["sub"],user["telegram_id"]).encode())
+
+
+@router.get("/summary")
+def summary(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+    deny = HTTPException(403,"Access denied",headers={"Cache-Control":"private, no-store"})
+    if not may_read_summary(claims,user):
+        raise deny
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_connection() as db:
+        db.execute("SET LOCAL statement_timeout = '3s'")
+        # A concurrent unlink or deactivation must invalidate the initial check.
+        row = db.execute("""SELECT id FROM users WHERE id=%s AND keycloak_sub=%s
+                            AND telegram_id=%s AND is_active FOR SHARE""",
+                         (user["id"],claims["sub"],user["telegram_id"])).fetchone()
+        if not row:
+            raise deny
+        total, enabled, recent, entries = db.execute("""
+            SELECT count(*),count(*) FILTER(WHERE is_active),
+                   count(*) FILTER(WHERE created_at >= now()-interval '7 days'),
+                   (SELECT count(*) FROM transactions WHERE deleted_at IS NULL)
+            FROM users""").fetchone()
+        days = db.execute("""
+            SELECT (created_at AT TIME ZONE 'UTC')::date AS day,count(*)
+            FROM users WHERE created_at >= ((now() AT TIME ZONE 'UTC')::date-29)::timestamp AT TIME ZONE 'UTC'
+            GROUP BY day ORDER BY day""").fetchall()
+        db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
+                      VALUES (%s,'admin.summary',%s,'allowed')""",(user["id"],uuid4()))
+    return dict(users=total, enabled=enabled, new_7d=recent, transactions=entries,
+                registrations_utc=[dict(day=day,count=n) for day,n in days])
+
+@router.get("/pair")
+def pair(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+    if claims.get("azp") != "finops-web" or not user["telegram_id"] or "act" in claims:
+        raise HTTPException(403,"Linked web session required")
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"code":pair_code(claims["sub"],user["telegram_id"])}
