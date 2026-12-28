@@ -1,5 +1,9 @@
 """Private administrative counters. No provisioning, impersonation or ledger access."""
+import json
+import os
 from hashlib import sha256
+from urllib.parse import urlencode
+from urllib.request import urlopen
 from hmac import compare_digest
 from pathlib import Path
 from time import time
@@ -12,6 +16,7 @@ from app.database import get_connection
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
 OWNER_PIN = Path("/vault/secrets/finops-owner.sha256")
+PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090")
 
 
 def pair_code(sub, telegram_id):
@@ -50,6 +55,59 @@ def may_read_owner_admin(claims, user):
     except OSError:
         return False
     return compare_digest(approved, pair_code(claims["sub"],user["telegram_id"]).encode())
+
+
+def prometheus_value(query):
+    url = f"{PROMETHEUS_URL}/api/v1/query?{urlencode({'query': query})}"
+    try:
+        with urlopen(url, timeout=1.0) as response:
+            payload = json.load(response)
+        if payload.get("status") != "success":
+            return None
+        result = payload["data"]["result"]
+        if len(result) != 1:
+            return None
+        return float(result[0]["value"][1])
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        return None
+
+
+def integration_state(value):
+    if value is None:
+        return "unknown"
+    return "healthy" if value >= 1 else "down"
+
+
+@router.get("/status")
+def status(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+    deny = HTTPException(403, "Access denied", headers={"Cache-Control": "private, no-store"})
+    if not may_read_owner_admin(claims, user):
+        raise deny
+    response.headers["Cache-Control"] = "private, no-store"
+    with get_connection() as db:
+        db.execute("SET LOCAL statement_timeout = '3s'")
+        row = db.execute("""SELECT id FROM users WHERE id=%s AND keycloak_sub=%s
+                            AND telegram_id=%s AND is_active FOR SHARE""",
+                         (user["id"], claims["sub"], user["telegram_id"])).fetchone()
+        if not row:
+            raise deny
+        db.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
+                      VALUES (%s,'admin.status',%s,'allowed')""", (user["id"], uuid4()))
+    api_replicas = prometheus_value(
+        'sum(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"})')
+    bot_replicas = prometheus_value(
+        'sum(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-bot"})')
+    postgres_up = prometheus_value("min(pg_up)")
+    api_errors = prometheus_value(
+        'sum(increase(finops_http_requests_total{status=~"5.."}[5m])) or vector(0)')
+    values = (api_replicas, bot_replicas, postgres_up, api_errors)
+    return {
+        "monitoring": "available" if all(value is not None for value in values) else "partial",
+        "api": integration_state(api_replicas),
+        "telegram_bot": integration_state(bot_replicas),
+        "postgresql": integration_state(postgres_up),
+        "api_5xx_5m": None if api_errors is None else round(api_errors, 2),
+    }
 
 
 @router.get("/summary")

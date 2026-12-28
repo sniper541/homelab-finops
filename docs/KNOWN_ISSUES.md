@@ -50,10 +50,11 @@ Telegram. Для ввода доступны первые 200 активных �
 ### Этап 26 · DAU/WAU/MAU
 Ветка `codex/stage26-admin-audit` добавляет одно последнее время web-активности, без исторического журнала. Пока не опубликовано, метрики недоступны в рабочем приложении; после rollout окна на 7 и 30 дней заполнятся постепенно. Исторический backfill невозможен и не планируется.
 
-### 28.12.2026 · этап 26 · Owner MFA и Vault pin
-После настройки владельцем свежий Web-вход прошёл /admin/session-check: ответ подтвердил пароль и OTP в пределах окна проверки. В Vault создан отдельный KV v2 finops/owner-approved, поле PAIR_SHA256, версия 1; кандидат остаётся отдельным и не монтируется. Live policy finops-api разрешает workload только чтение owner-approved, сохраняя прежние DB и Kafka пути. Клиентская роль finops-owner создана, но пока не назначена.
+### Этап 26 · Owner MFA и Vault pin
+Устранено: владелец подтвердил свежую MFA и совпадение разрешённой Telegram-пары с Vault; роль `finops-owner` назначена после проверки. GitOps rollout API `22ea173` завершён, 2/2 pod Ready. Владелец подтвердил доступ к сводке и журналу аудита.
 
-Ветка codex/stage26-owner-vault добавляет обязательную injection в /vault/secrets/finops-owner.sha256, права файла 0400 и отказ при недоступном секрете. После CI/GitOps rollout проверить положительный Owner API и отказы без роли, при неправильной паре и просроченной MFA. До этой проверки административная сводка остаётся закрытой.
+### Этап 26 · статус интеграций
+В ветке `codex/stage26-admin-status` добавлены read-only endpoint и Owner UI для Prometheus статуса API, Telegram Bot, PostgreSQL и 5xx. CI/GitOps rollout и проверка живых метрик ожидаются. В локальном server venv отсутствует `psycopg_pool`, Node.js недоступен; локальные целевые тесты не стартуют. Не устанавливать зависимости в рабочее окружение; использовать CI.
 
 ### 28.12.2026 · этап 26 · отдельный запуск Alembic
 Коммиты `a45d089`/`57b6160` развернули API/Web, но Alembic не запускается автоматически при rollout. 2026-12-28 миграции `a62401ed9b42` и `a62501ed9b42` применены отдельным Job после явного согласия владельца. Pod прошёл обязательную Vault admission injection; Alembic завершился с exit 0. Runtime metadata подтвердила колонку и точечные права на audit/activity; table-wide audit SELECT и request_id SELECT отсутствуют. API 2/2 Ready, за последние 10 минут UndefinedColumn в логах не найден. Runtime role остаётся без DDL, отдельной роли `finops_migrator` нет. Для будущих релизов нужен документированный одноразовый migration flow или отдельная ограниченная Vault role; не запускать DDL под runtime ролью и не менять alembic_version вручную.

@@ -6,6 +6,7 @@ type Counts={users:number;enabled:number;new_7d:number;transactions:number;dau:n
   registrations_utc:{day:string;count:number}[]};
 type AuditItem={event_id:number;actor_id:number|null;action:string;occurred_at:string;result:string};
 type AuditPage={items:AuditItem[];limit:number;before_id:number|null;next_before_id:number|null;has_more:boolean};
+type IntegrationStatus={monitoring:"available"|"partial";api:"healthy"|"down"|"unknown";telegram_bot:"healthy"|"down"|"unknown";postgresql:"healthy"|"down"|"unknown";api_5xx_5m:number|null};
 
 export function Counters({data}:{data:Counts}) {
   return <section aria-label="Статистика FinOps">
@@ -41,23 +42,39 @@ function InfrastructureLinks(){
   </section>;
 }
 
+function stateLabel(value:IntegrationStatus["api"]){
+  return value==="healthy"?"В норме":value==="down"?"Недоступен":"Нет данных";
+}
+
+export function IntegrationPanel({data}:{data:IntegrationStatus}){
+  return <section aria-label="Состояние интеграций">
+    <h3>Состояние интеграций</h3>
+    <p>Мониторинг: {data.monitoring==="available"?"доступен":"частично недоступен"}</p>
+    <p>API: {stateLabel(data.api)}</p>
+    <p>Telegram Bot: {stateLabel(data.telegram_bot)}</p>
+    <p>PostgreSQL: {stateLabel(data.postgresql)}</p>
+    <p>Ошибки API за 5 минут: {data.api_5xx_5m===null?"нет данных":data.api_5xx_5m}</p>
+  </section>;
+}
+
 export default function Administration(){
   const [code,show]=useState("");
   const [counts,setCounts]=useState<Counts>();
   const [audit,setAudit]=useState<AuditPage>();
+  const [health,setHealth]=useState<IntegrationStatus>();
   const [failed,fail]=useState(false);
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
-    if(!code&&!counts&&!audit&&verified===undefined)return;
-    const hide=()=>{show("");setCounts(undefined);setAudit(undefined);verify(undefined)};
+    if(!code&&!counts&&!audit&&!health&&verified===undefined)return;
+    const hide=()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);verify(undefined)};
     const timer=setTimeout(hide,120000);
     window.addEventListener("pagehide",hide);
     return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",hide)};
-  },[code,counts,audit,verified]);
-  async function request(target:"pair"|"summary"|"audit"|"session-check",beforeId?:number){
+  },[code,counts,audit,health,verified]);
+  async function request(target:"pair"|"summary"|"audit"|"session-check"|"status",beforeId?:number){
     const controller=new AbortController();
     pending.current=controller;
     wait(true);fail(false);verify(undefined);
@@ -68,17 +85,18 @@ export default function Administration(){
       if(target==="session-check")verify(result.recent_mfa===true);
       else if(target==="summary")setCounts(result);
       else if(target==="audit")setAudit(result);
+      else if(target==="status")setHealth(result);
       else if(typeof result.code==="string" && /^[0-9a-f]{64}$/.test(result.code))show(result.code);
       else fail(true);
     } catch { if(!controller.signal.aborted)fail(true) }
     finally { if(!controller.signal.aborted)wait(false) }
   }
   return <details onToggle={e=>{
-    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);verify(undefined);fail(false)}
+    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);verify(undefined);fail(false)}
   }}>
     <summary>Проверка привязки</summary>
     <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
-    {code||counts||audit?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined)}}>Скрыть</button>:<>
+    {code||counts||audit||health?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
       <p>Для нового подтверждения нажмите кнопку ниже, войдите с паролем и одноразовым кодом, затем проверьте результат после возврата.</p>
       <button type="button" className="ghost-button" onClick={()=>{fail(false);void keycloak.login({prompt:"login",maxAge:0,acr:{values:["2"],essential:true}}).catch(()=>fail(true))}}>Войти с подтверждением MFA</button>
@@ -88,11 +106,13 @@ export default function Administration(){
         :"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."}</p>}
       {keycloak.hasResourceRole?.("finops-owner","finops-api") && <><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button><button type="button" className="ghost-button"
-        disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button></>}
+        disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button><button type="button" className="ghost-button"
+        disabled={busy} onClick={()=>request("status")}>Открыть состояние интеграций</button></>}
     </>}
     {keycloak.hasResourceRole?.("finops-owner","finops-api") && <InfrastructureLinks/>}
     {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
     {counts && <Counters data={counts}/>}
+    {health && <IntegrationPanel data={health}/>}
     {audit && <section aria-label="Журнал аудита">
       <h3>Журнал аудита</h3>
       <p>Показаны только тип события, результат и внутренний номер профиля. Идентификаторы запросов и финансовые данные не выводятся.</p>
