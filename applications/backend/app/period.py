@@ -10,6 +10,7 @@ from app.tags import clean_tags
 from app.database import get_connection
 from app.insights import balances, collect
 from app.report_download import download
+from app.profile_limits import exports, reports
 
 Period = Literal["day", "week", "month", "quarter", "half", "year", "range", "all"]
 
@@ -29,6 +30,7 @@ def period_router(identity, *, downloads=False):
     def report(response: Response, period: Period,
                details: bool = False, previous: bool = False, through: date | None = None,
                on: date | None = None, user=Depends(identity)):
+        reports.check(user["id"])
         return snapshot(response, period, on, through, user, details, previous, Filters())
 
     def snapshot(response, period, on, through, user, details, previous, filters):
@@ -104,6 +106,8 @@ def period_router(identity, *, downloads=False):
         @router.post("/reports/filtered/{fmt}")
         def filtered(fmt: Literal["json","csv","xlsx"], filters: Filters, period: Period, response: Response,
                      on: date | None = None, through: date | None = None, user=Depends(identity)):
+            limit = reports if fmt == "json" else exports
+            limit.check(user["id"])
             data = snapshot(response, period, on, through, user, True, False, filters)
             data["filtered"] = True
             return data if fmt == "json" else download(data, fmt)
@@ -111,7 +115,8 @@ def period_router(identity, *, downloads=False):
         @router.get("/reports/export/{fmt}", response_class=Response)
         def export(fmt: Literal["csv", "xlsx"], period: Period, response: Response,
                    on: date | None = None, through: date | None = None, user=Depends(identity)):
-            data = report(response, period, details=True, on=on, through=through, user=user)
+            exports.check(user["id"])
+            data = snapshot(response, period, on, through, user, True, False, Filters())
             return download(data, fmt)
 
     return router

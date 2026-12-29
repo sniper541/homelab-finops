@@ -11,6 +11,12 @@ POOL = Gauge("finops_db_pool", "Pool size, available connections and waiting req
 BOT_API_REQUESTS = Counter("finops_bot_authenticated_api_requests_total",
                            "Requests authenticated with the Telegram bot service identity")
 
+REGISTRATION_REJECTIONS = Counter(
+    "finops_telegram_registration_rejections_total", "Telegram profile admission rejections", ["reason"]
+)
+for reason in ("busy", "hourly", "timeout"):
+    REGISTRATION_REJECTIONS.labels(reason)
+
 REQUESTS = Counter("finops_http_requests_total", "Completed API requests", ["method", "route", "status"])
 DURATION = Histogram("finops_http_request_duration_seconds", "API response duration", ["method", "route"],
                      buckets=(.01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))

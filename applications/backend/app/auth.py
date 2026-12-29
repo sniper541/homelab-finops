@@ -9,6 +9,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
 
 from app.database import get_connection
+from app.profile_limits import profile_requests
 from app.metrics import BOT_API_REQUESTS
 
 
@@ -124,6 +125,7 @@ def get_bot_user(telegram_id: int = Depends(bot_telegram_id)) -> dict:
             row = cur.fetchone()
     if row is None:
         raise HTTPException(status_code=403, detail="Telegram user is not registered or inactive")
+    profile_requests.check(row[0])
     return {"id": row[0]}
 
 
@@ -151,6 +153,8 @@ def get_current_user(
                 (sub,),
             )
             row = cur.fetchone()
+            if row is not None:
+                profile_requests.check(row[0])
             if row is not None and token_payload.get("azp") == "finops-web":
                 cur.execute("""UPDATE users SET last_activity_at=clock_timestamp()
                               WHERE id=%s AND is_active=TRUE

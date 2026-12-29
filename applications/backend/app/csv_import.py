@@ -18,6 +18,7 @@ from app.kafka import publish_transaction_created
 from app.ledger import Payload, scoped
 from app.preferences import browser
 from app.link import PrivateRoute
+from app.profile_limits import imports
 
 router=APIRouter(prefix="/imports/csv",route_class=PrivateRoute,dependencies=[Depends(browser)])
 FIELDS=["date","type","category","amount","description"]
@@ -143,6 +144,7 @@ def process(uid,payload,receipt=None):
 
 @router.post("/preview")
 def preview(payload:Upload,user=Depends(get_current_user)):
+    imports.check(user["id"])
     return process(user["id"],payload)
 
 
@@ -150,4 +152,5 @@ def preview(payload:Upload,user=Depends(get_current_user)):
 def confirm(payload:Approval,user=Depends(get_current_user)):
     if not payload.confirm:
         raise HTTPException(422,"Confirmation required")
+    imports.check(user["id"])
     return process(user["id"],payload,payload.receipt)

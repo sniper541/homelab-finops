@@ -173,6 +173,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     except TelegramError:
         raise
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 429:
+            await update.message.reply_text("Слишком много запросов на регистрацию. Повторите /start позже.")
+        else:
+            await update.message.reply_text("Регистрация недоступна. Попробуйте позже.")
     except Exception:
         await update.message.reply_text(
             "Не удалось подключиться к FinOps API. Попробуй позже."

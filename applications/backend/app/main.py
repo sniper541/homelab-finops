@@ -2,6 +2,7 @@ from datetime import date
 import os
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from decimal import Decimal
@@ -27,6 +28,8 @@ from app.link import router as link_router
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 from app.request_limits import RequestBodyLimit
+from app.profile_limits import reports
+from app.registration import admit_telegram_profile
 
 def reject_identity_override(request: Request):
     if "user_id" in request.query_params:
@@ -51,6 +54,12 @@ async def unavailable(request, exc):
                         headers={"Retry-After": "2"})
 
 
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, _exc):
+    return JSONResponse({"detail": "Invalid request"}, status_code=422,
+                        headers={"Cache-Control": "no-store"})
+
+
 class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +80,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
+    expose_headers=["Retry-After"],
 )
 app.add_middleware(HTTPMetrics)
 
@@ -437,12 +447,7 @@ def restore_transaction(transaction_id: int, version: int, current_user: dict = 
 def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_telegram_id)):
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT registration FROM profile_controls WHERE singleton FOR SHARE")
-            policy = cur.fetchone()
-            if not policy or not policy[0]:
-                cur.execute("SELECT id FROM users WHERE telegram_id=%s AND is_active FOR SHARE", (telegram_id,))
-                if not cur.fetchone():
-                    raise HTTPException(403, "Registration closed")
+            admit_telegram_profile(cur, telegram_id)
             cur.execute(
                 """
                 INSERT INTO users (
@@ -500,6 +505,7 @@ def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_t
 @app.get("/reports/summary")
 def report_summary(current_user: dict = Depends(get_current_user)):
     user_id = current_user["id"]
+    reports.check(user_id)
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(

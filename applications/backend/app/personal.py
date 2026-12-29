@@ -8,6 +8,7 @@ from psycopg.errors import QueryCanceled
 from app.auth import get_current_user
 from app.database import get_connection
 from app.ledger import scoped
+from app.profile_limits import exports
 
 router = APIRouter(tags=["Personal data"])
 MAX_BYTES = 4 * 1024 * 1024
@@ -76,6 +77,7 @@ def snapshot(uid: int) -> bytes:
 
 @router.get("/me/ledger.json", response_class=Response)
 def export_ledger(user=Depends(get_current_user)):
+    exports.check(user["id"])
     if not _slots.acquire(blocking=False):
         raise HTTPException(429, "Retry later", headers={"Retry-After": "10"})
     try:
