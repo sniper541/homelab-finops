@@ -62,15 +62,15 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
     }
   }
 
-  return <main className="link-page"><article aria-busy={pending}>
+  return <main className="link-page"><article className="account-link" aria-busy={pending}>
     <h1>Вход в FinOps</h1>
     {message && <p role="alert">{message}</p>}
     {available && <form onSubmit={signIn}>
-      <fieldset disabled={pending}>
+      <fieldset className="native-login-fields" disabled={pending}>
         <label>Электронная почта <input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
-        <label>Пароль <input name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>
-        <label>Код из приложения <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required /></label>
-        <button type="submit">Войти</button>
+        <label>Пароль FinOps <input name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>
+        <label>Шестизначный код из приложения <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
+        <button className="primary-button primary-button--wide" type="submit">Войти</button>
       </fieldset>
     </form>}
     <p><a href="/">Вернуться к обычному входу</a></p>

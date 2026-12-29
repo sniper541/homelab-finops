@@ -16,3 +16,12 @@
 .account-link [role=alert] { color:#ffb6bd; }
 .account-link button { height:auto; white-space:normal; }
 .account-link a { color:#a5d9ff; text-decoration:underline; }
+
+.native-login-fields {
+  display: grid;
+  gap: 16px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
