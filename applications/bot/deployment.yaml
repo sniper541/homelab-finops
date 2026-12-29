@@ -54,7 +54,7 @@ spec:
             - /bin/sh
             - -ec
             - |
-              test -n "$TELEGRAM_PROXY_SECRET" && test -n "$KEYCLOAK_CLIENT_SECRET" || exit 1
+              test -n "$TELEGRAM_PROXY_SECRET"
               exec python app/main.py
 
           volumeMounts:
@@ -72,17 +72,8 @@ spec:
                   name: finops-bot-credentials
                   key: TELEGRAM_PROXY_SECRET
 
-            - name: KEYCLOAK_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: finops-bot-credentials
-                  key: KEYCLOAK_CLIENT_SECRET
-
             - name: FINOPS_API_URL
               value: "https://api.sniper541.com"
-
-            - name: KEYCLOAK_TOKEN_URL
-              value: "https://auth.sniper541.com/realms/finops/protocol/openid-connect/token"
 
             - name: TELEGRAM_API_URL
               value: "https://telegram-api-proxy.sniper28-06-541.workers.dev"
