@@ -25,6 +25,7 @@ from app.preferences import router as preferences_router
 from app.drafts import router as drafts_router
 from app.link import router as link_router
 from app.native_enrollment import router as native_enrollment_router
+from app.native_mfa import router as native_mfa_router
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
 from app.request_limits import RequestBodyLimit
@@ -39,6 +40,7 @@ def reject_identity_override(request: Request):
 app = FastAPI(title="FinOps API", dependencies=[Depends(reject_identity_override)], lifespan=metrics_lifespan)
 app.include_router(link_router)
 app.include_router(native_enrollment_router)
+app.include_router(native_mfa_router)
 app.include_router(administration_router)
 app.include_router(controls_router)
 app.include_router(drafts_router)

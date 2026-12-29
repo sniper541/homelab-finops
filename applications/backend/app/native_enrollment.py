@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.administration import recent_mfa
 from app.auth import verify_access_token
 from app.database import get_connection
 from app.link import PrivateRoute, web
@@ -75,13 +76,23 @@ def enroll_from_keycloak(conn: Connection, claims: dict[str, Any], password: str
     return user_id
 
 
-_no_store = {"Cache-Control": "no-store"}
+NO_STORE = {"Cache-Control": "no-store"}
 _enrollment_slot = BoundedSemaphore(1)
 
 
 def enrollment_enabled():
     if os.getenv("FINOPS_NATIVE_ENROLLMENT") != "enabled":
-        raise HTTPException(404, "Not found", headers=_no_store)
+        raise HTTPException(404, "Not found", headers=NO_STORE)
+
+
+def migration_mfa_subject(claims: dict[str, Any]) -> str:
+    """Bind security factor changes to a recent personal Web MFA session."""
+    if "act" in claims or not recent_mfa(claims):
+        raise HTTPException(403, "Fresh Web MFA required", headers=NO_STORE)
+    try:
+        return web(claims).identity
+    except HTTPException as error:
+        raise HTTPException(error.status_code, error.detail, headers=NO_STORE) from None
 
 
 router = APIRouter(
@@ -98,16 +109,17 @@ class EnrollmentRequest(BaseModel):
 
 @router.post("/enroll", status_code=204)
 def enroll(body: EnrollmentRequest, claims: dict[str, Any] = Depends(verify_access_token)):
+    migration_mfa_subject(claims)
     # Argon2 uses substantial memory. Allow one enrollment per API process at a time.
     if not _enrollment_slot.acquire(blocking=False):
-        raise HTTPException(429, "Try again", headers={**_no_store, "Retry-After": "1"})
+        raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
     try:
         with get_connection() as conn:
             enroll_from_keycloak(conn, claims, body.password)
     except EnrollmentUnavailable:
-        raise HTTPException(409, "Enrollment unavailable", headers=_no_store) from None
+        raise HTTPException(409, "Enrollment unavailable", headers=NO_STORE) from None
     except HTTPException as error:
-        raise HTTPException(error.status_code, error.detail, {**(error.headers or {}), **_no_store}) from None
+        raise HTTPException(error.status_code, error.detail, {**(error.headers or {}), **NO_STORE}) from None
     finally:
         _enrollment_slot.release()
-    return Response(status_code=204, headers=_no_store)
+    return Response(status_code=204, headers=NO_STORE)

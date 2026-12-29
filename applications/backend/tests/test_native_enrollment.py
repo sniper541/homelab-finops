@@ -84,7 +84,10 @@ async def test_migration_endpoint_requires_signed_web_identity(client, monkeypat
     assert (await client.post(url, json=body)).status_code == 401
 
     claims = dict(enrollment_claims)
-    token = issue_token(claims.pop("sub"), **claims)
+    sub = claims.pop("sub")
+    token = issue_token(sub, **claims)
+    assert (await client.post(url, headers={"Authorization": f"Bearer {token}"}, json=body)).status_code == 403
+    token = issue_token(sub, **claims, acr="2", amr=["pwd", "otp"])
     headers = {"Authorization": f"Bearer {token}"}
     response = await client.post(url, headers=headers, json={**body, "email": "other@example.test"})
     assert response.status_code == 422
