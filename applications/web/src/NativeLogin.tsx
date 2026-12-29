@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { ArrowUpRight, Eye, EyeOff, Wallet } from "lucide-react";
 
 import { nativeRequest } from "./nativeAuth";
 
@@ -7,6 +8,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,6 +40,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       code: fields.get("code")
     });
     form.reset();
+    setShowPassword(false);
     setPending(true);
     setMessage("");
     try {
@@ -62,17 +65,37 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
     }
   }
 
-  return <main className="link-page"><article className="account-link" aria-busy={pending}>
-    <h1>Вход в FinOps</h1>
-    {message && <p role="alert">{message}</p>}
-    {available && <form onSubmit={signIn}>
-      <fieldset className="native-login-fields" disabled={pending}>
-        <label>Электронная почта <input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
-        <label>Пароль FinOps <input name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>
-        <label>Шестизначный код из приложения <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>
-        <button className="primary-button primary-button--wide" type="submit">Войти</button>
-      </fieldset>
-    </form>}
-    <p><a href="/">Вернуться к обычному входу</a></p>
-  </article></main>;
+  return <main className="welcome-page native-login-page">
+    <div className="access-scene" aria-hidden="true"><i /><i /><i /></div>
+    <a className="welcome-logo" href="/" aria-label="FinOps — главная"><Wallet /><span>FinOps<span className="welcome-logo-dot">.</span></span></a>
+    <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending}>
+      <h2 id="native-login-title">Вход в FinOps</h2>
+      <p className="welcome-auth-description">Войдите, чтобы вернуться к своим финансам.</p>
+      {message && <p className="welcome-error" role="alert">{message}</p>}
+      {available && <form onSubmit={signIn}>
+        <fieldset className="auth-form native-login-fields" disabled={pending}>
+          <label htmlFor="native-email">
+            Электронная почта
+            <input id="native-email" name="email" type="email" autoComplete="username" required maxLength={254} />
+          </label>
+          <div className="native-login-password">
+            <label htmlFor="native-password">
+              Пароль FinOps
+              <input id="native-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={1024} />
+            </label>
+            <button type="button" onClick={() => setShowPassword(value => !value)}
+              aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} aria-controls="native-password">
+              {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+            </button>
+          </div>
+          <label htmlFor="native-code">
+            Шестизначный код из приложения
+            <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+          </label>
+          <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
+        </fieldset>
+      </form>}
+      <p className="native-login-return"><a href="/">Вернуться к обычному входу</a></p>
+    </section>
+  </main>;
 }

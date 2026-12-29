@@ -54,3 +54,59 @@
 .welcome-telegram { margin-top:12px; border:1px solid #bddfff40; color:#c6e7ff; background:transparent; cursor:pointer; }
 .welcome-telegram:hover:not(:disabled) { background:#a5d9ff14; border-color:#a5d9ff; }
 @media(prefers-reduced-motion:reduce) { .welcome-auth,.welcome-auth::before,.welcome-auth::after { transition:none; } }
+
+.native-login-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+}
+.native-login-panel {
+  width: min(100%, 460px);
+}
+.native-login-panel .welcome-auth-description {
+  margin-bottom: 24px;
+}
+.native-login-fields {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.native-login-fields input {
+  border-radius: 12px;
+  background: #101c28;
+}
+.native-login-password {
+  position: relative;
+}
+.native-login-password input {
+  padding-inline-end: 54px;
+}
+.native-login-password button {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: 4px;
+  width: 42px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: #b7c9d7;
+  background: transparent;
+  cursor: pointer;
+}
+.native-login-password button:focus-visible {
+  outline: 2px solid #edf4fb;
+}
+.native-login-return {
+  margin: 24px 0 0;
+  text-align: center;
+  font-size: 13px;
+}
+.native-login-return a {
+  color: #a5d9ff;
+  text-decoration: underline;
+}
