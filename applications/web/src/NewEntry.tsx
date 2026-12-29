@@ -50,11 +50,10 @@ export default function NewEntry({accounts,categories,loading,send,onSaved,draft
   const [type,setType]=useState("expense");
   const [category,setCategory]=useState("");
   const [when,setWhen]=useState("");
-  const usable=accounts.filter(a=>!a.archived && a.currency==="RUB");
-  const options=categories.filter(c=>c.type===type && c.is_active!==false);
-
   const editing=draft?.mode==="edit";
   const item=draft?.item;
+  const usable=accounts.filter(a=>!a.archived && (!editing || !item?.currency || item.currency===a.currency));
+  const options=categories.filter(c=>c.type===type && c.is_active!==false);
   useEffect(()=>{
     if(!item)return;
     setType(item.category.type);
@@ -107,13 +106,13 @@ export default function NewEntry({accounts,categories,loading,send,onSaved,draft
           <label>Тип операции<select name="type" value={type} onChange={e=>choose(e.target.value)}>
             <option value="expense">Расход</option><option value="income">Доход</option>
           </select></label>
-          <label>Сумма, ₽<input required name="amount" defaultValue={item?.amount_text} inputMode="decimal" placeholder="0,00" maxLength={15}/></label>
+          <label>Сумма в валюте счёта<input required name="amount" defaultValue={item?.amount_text} inputMode="decimal" placeholder="0,00" maxLength={15}/></label>
         </div>
-        {draft && !usable.length && <p role="alert">Сначала создайте активный рублёвый счёт.</p>}
+        {draft && !usable.length && <p role="alert">Нужен активный счёт в валюте операции.</p>}
         {item && !item.wallet_id && <p>У исходной записи нет счёта. Выберите его вручную, чтобы сумма вошла в остаток.</p>}
         <label>Счёт<select required name="wallet" defaultValue={item ? (usable.some(a=>a.id===item.wallet_id)?String(item.wallet_id):"") : undefined}>
           {draft && <option value="" disabled>Выберите счёт</option>}
-          {usable.map(a=><option key={a.id} value={a.id}>{a.name} · RUB</option>)}
+          {usable.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}
         </select></label>
         <label>Категория<select name="category" value={category} onChange={e=>setCategory(e.target.value)}>
           {options.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}

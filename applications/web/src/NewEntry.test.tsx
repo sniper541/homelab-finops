@@ -21,11 +21,13 @@ it.each(["0","0,00","-1","1.123","2e4","1000000000000"])("rejects %s",amount=>{
   expect(()=>entryPayload(fields(amount))).toThrow();
 });
 
-it("excludes archived and non-RUB wallets",()=>{
+it("includes active foreign-currency wallets and excludes archived wallets",()=>{
   const accounts=[{id:1,currency:"USD",archived:false,name:"Foreign"},{id:2,currency:"RUB",archived:true,name:"Archived"}];
   const html=renderToStaticMarkup(<NewEntry accounts={accounts} categories={[]} loading={false}
     send={vi.fn()} onSaved={vi.fn()}/>);
-  expect(html).not.toMatch(/Foreign|Archived|Добавить операцию/);
+  expect(html).toContain("Добавить операцию");
+  expect(html).toContain("Foreign");
+  expect(html).not.toContain("Archived");
 });
 
 it("preserves the original timestamp and version only for an edit",()=>{

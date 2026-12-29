@@ -23,6 +23,7 @@ class Draft(Payload):
     category_id: Identifier | None = None
     from_wallet: Identifier | None = None
     to_wallet: Identifier | None = None
+    exchange_rate: Decimal | None = Field(default=None, gt=0, max_digits=28, decimal_places=12)
     quick: bool = False
     description: str | None = Field(default=None, max_length=500)
 

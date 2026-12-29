@@ -128,17 +128,17 @@ async def browse(update, context, request, ack, parse, menu):
             if row["deleted_at"]:
                 keys.append([btn("Восстановить","restore")])
             else:
-                if row["wallet_id"] and row["currency"]=="RUB":
+                if row["wallet_id"] and row["currency"]:
                     keys.append([btn("Изменить сумму","edit")])
                 keys.append([btn("В корзину","trash")])
             return await show(detail,keys+[back])
         if action=="edit":
             state["editing"] = True
-            await msg.reply_text("Введите новую сумму в RUB или /cancel.")
+            await msg.reply_text(f"Введите новую сумму в {row['currency']} или /cancel.")
             return EDIT
         if action in ("trash","restore","amount"):
             title = {"trash":"Перенести в корзину?","restore":"Восстановить?",
-                     "amount":f"Новая сумма · {arg} RUB. Сохранить?"}[action]
+                     "amount":f"Новая сумма · {arg} {row['currency']}. Сохранить?"}[action]
             return await show(detail+"\n\n"+title,[[btn("Подтвердить","confirm",(action,arg))],back])
         if action=="confirm":
             context.user_data.pop("history",None)

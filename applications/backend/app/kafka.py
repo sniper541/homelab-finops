@@ -67,6 +67,7 @@ def publish_transaction_created(transaction: dict) -> None:
         "user_id": transaction["user_id"],
         "category_id": transaction["category_id"],
         "amount": transaction["amount"],
+        "currency": transaction.get("currency"),
         "description": transaction["description"],
         "occurred_at": transaction["occurred_at"].isoformat(),
         "created_at": transaction["created_at"].isoformat(),

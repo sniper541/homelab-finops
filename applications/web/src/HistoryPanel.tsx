@@ -193,7 +193,7 @@ export default function HistoryPanel({transactions, onRefresh, refreshing, categ
           {!!item.tags?.length && <div className="entry-tags">{item.tags.map(tag=><span key={tag}>#{tag}</span>)}</div>}
         </div>
         <strong className={income ? "amount income" : "amount expense"}>{income ? "+" : "−"}{amount}</strong>
-        {filter && !deleted && !confirm && (!item.currency || item.currency==="RUB") &&
+        {filter && !deleted && !confirm &&
           <div className="history-tools">
             <button className="ghost-button" disabled={busy || !item.version}
               onClick={()=>openEditor({item,mode:"edit"})}>Изменить</button>

@@ -88,10 +88,10 @@ def process(uid,payload,receipt=None):
                 if finished["payload_digest"]!=source:
                     raise HTTPException(409,"Source changed")
                 return {"count":finished["resource_id"],"replayed":True}
-        wallet=cur.execute("""SELECT name FROM wallets WHERE user_id=%s AND id=%s AND archived_at IS NULL
-                             AND currency='RUB' FOR SHARE""",(uid,payload.wallet_id)).fetchone()
+        wallet=cur.execute("""SELECT name,currency FROM wallets WHERE user_id=%s AND id=%s
+                             AND archived_at IS NULL FOR SHARE""",(uid,payload.wallet_id)).fetchone()
         if not wallet:
-            raise HTTPException(404,"Active RUB wallet not found")
+            raise HTTPException(404,"Active wallet not found")
         pref=cur.execute("SELECT timezone FROM user_settings WHERE user_id=%s FOR SHARE",(uid,)).fetchone()
         zone=pref["timezone"] if pref else "Europe/Moscow"
         categories={(r["type"],r["name"]):r["id"] for r in cur.execute("""
@@ -120,7 +120,7 @@ def process(uid,payload,receipt=None):
             token=uuid4()
             cur.execute("""INSERT INTO request_receipts(user_id,action,request_id,payload_digest,resource_id)
                            VALUES (%s,'csv.preview',%s,%s,%s)""",(uid,token,signature,payload.wallet_id))
-            return {"receipt":token,"rows":rows,"timezone":zone,"wallet":wallet["name"],
+            return {"receipt":token,"rows":rows,"timezone":zone,"wallet":wallet["name"],"currency":wallet["currency"],
                     **{k:format(v,".2f") for k,v in totals.items()}}
         valid=cur.execute("""SELECT 1 FROM request_receipts WHERE user_id=%s AND action='csv.preview'
             AND request_id=%s AND payload_digest=%s AND created_at>clock_timestamp()-interval '10 minutes'""",
@@ -129,9 +129,9 @@ def process(uid,payload,receipt=None):
             raise HTTPException(409,"Preview changed or expired")
         for key,(row,cid,fingerprint) in ids.items():
             entry=cur.execute("""INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
-                wallet_id,currency,source) VALUES (%s,%s,%s,%s,(%s::date+time '12:00') AT TIME ZONE %s,%s,'RUB','import')
-                RETURNING id,user_id,category_id,amount,description,occurred_at,created_at""",
-                (uid,cid,Decimal(row["amount"]),row["description"],row["date"],zone,payload.wallet_id)).fetchone()
+                wallet_id,currency,source) VALUES (%s,%s,%s,%s,(%s::date+time '12:00') AT TIME ZONE %s,%s,%s,'import')
+                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at""",
+                (uid,cid,Decimal(row["amount"]),row["description"],row["date"],zone,payload.wallet_id,wallet["currency"])).fetchone()
             cur.execute("""INSERT INTO request_receipts(user_id,action,request_id,payload_digest,resource_id)
                            VALUES (%s,'csv.row',%s,%s,%s)""",(uid,key,fingerprint,entry["id"]))
             events.append(dict(entry,amount=float(entry["amount"])))

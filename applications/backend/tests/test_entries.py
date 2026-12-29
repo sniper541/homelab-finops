@@ -32,7 +32,6 @@ async def test_entry(client, users, issue_token, monkeypatch):
     assert (await post({})).status_code == 401
     assert (await post(a)).status_code == 422
     assert (await post(h, wallet_id=await wallet(b))).status_code == 404
-    assert (await post(h, wallet_id=await wallet(a, "USD"))).status_code == 422
     for changes in [dict(user_id=1), dict(source="bot"), dict(amount="0.001"), dict(amount="0"),
                     dict(occurred_at="2025-03-01T12:00"), dict(new_category=" "), dict(category_id=1)]:
         assert (await post(h, **changes)).status_code == 422

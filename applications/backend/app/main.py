@@ -232,16 +232,15 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
                     raise HTTPException(404, "Entry not found")
                 if original["deleted_at"] or original["version"] != payload.version:
                     raise HTTPException(409, "Entry changed")
-                if original["currency"] not in (None, "RUB"):
-                    raise HTTPException(422, "Currency change not supported")
             wallet = cur.execute("""
                 SELECT currency FROM wallets WHERE user_id=%s AND id=%s
                 AND archived_at IS NULL FOR SHARE
             """, (uid, payload.wallet_id)).fetchone()
             if not wallet:
                 raise HTTPException(404, "Active wallet not found")
-            if wallet["currency"] != "RUB":
-                raise HTTPException(422, "Only RUB entries supported")
+            currency = wallet["currency"]
+            if entry_id is not None and original["currency"] not in (None, currency):
+                raise HTTPException(422, "Currency change not supported")
             if name:
                 category = cur.execute("""
                     INSERT INTO categories(user_id,type,name) VALUES (%s,%s,%s)
@@ -259,10 +258,10 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
             if entry_id is not None:
                 cur.execute("""
                     UPDATE transactions SET category_id=%s,amount=%s,description=%s,
-                           occurred_at=%s,wallet_id=%s,currency='RUB',version=version+1,updated_at=now()
+                           occurred_at=%s,wallet_id=%s,currency=%s,version=version+1,updated_at=now()
                     WHERE id=%s AND user_id=%s
                 """, (category["id"],payload.amount,payload.description,payload.occurred_at,
-                      payload.wallet_id,entry_id,uid))
+                      payload.wallet_id,currency,entry_id,uid))
                 cur.execute("""INSERT INTO audit_events(actor_id,action,request_id,result)
                                VALUES (%s,'entry.edit',%s,'allowed')""", (uid,key))
                 replace_tags(cur, uid, entry_id, tags)
@@ -270,10 +269,10 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
             row = cur.execute("""
                 INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
                                          wallet_id,currency,source)
-                VALUES (%s,%s,%s,%s,%s,%s,'RUB',%s)
-                RETURNING id,user_id,category_id,amount,description,occurred_at,created_at
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
+                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at
             """, (uid, category["id"], payload.amount, payload.description,
-                  payload.occurred_at, payload.wallet_id, origin)).fetchone()
+                  payload.occurred_at, payload.wallet_id, currency, origin)).fetchone()
             replace_tags(cur, uid, row["id"], tags)
             event.update(row, amount=float(row["amount"]))
             return row["id"]
@@ -510,6 +509,7 @@ def report_summary(current_user: dict = Depends(get_current_user)):
             cur.execute(
                 """
                 SELECT
+                    t.currency,
                     COALESCE(SUM(
                         CASE WHEN c.type = 'income'
                         THEN t.amount ELSE 0 END
@@ -521,18 +521,23 @@ def report_summary(current_user: dict = Depends(get_current_user)):
                 FROM transactions t
                 JOIN categories c ON c.id = t.category_id AND c.user_id = t.user_id
                 WHERE t.user_id = %s AND t.deleted_at IS NULL
+                GROUP BY t.currency ORDER BY t.currency NULLS LAST
                 """,
                 (user_id,),
             )
+            rows = cur.fetchall()
 
-            row = cur.fetchone()
-
-    income, expense = row  # PostgreSQL SUM(NUMERIC) returns Decimal.
-
+    if len(rows) <= 1:
+        _, income, expense = rows[0] if rows else (None, Decimal(0), Decimal(0))
+        return {"income": income, "expense": expense, "balance": income - expense}
     return {
-        "income": income,
-        "expense": expense,
-        "balance": income - expense,
+        "income": None,
+        "expense": None,
+        "balance": None,
+        "currencies": [
+            {"currency": currency, "income": income, "expense": expense, "balance": income - expense}
+            for currency, income, expense in rows
+        ],
     }
 @app.get("/auth/me")
 def auth_me(response: Response, current_user: dict = Depends(get_current_user)):

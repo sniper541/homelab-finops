@@ -14,8 +14,8 @@ async def test_preferences(client, users, issue_token):
     current=await client.get(path,headers=a)
     assert current.status_code==200 and "no-store" in current.headers["cache-control"]
     pref=current.json()
-    assert pref==dict(display_name=None,timezone="Europe/Moscow",version=None)
-    body=dict(pref,display_name="  Имя ",timezone="Asia/Tokyo")
+    assert pref==dict(display_name=None,timezone="Europe/Moscow",version=None,base_currency="RUB")
+    body=dict(pref,display_name="  Имя ",timezone="Asia/Tokyo",base_currency="USD")
     for patch in (dict(user_id=1),dict(timezone="Bad/Zone"),dict(display_name="bad\x00")):
         assert (await client.put(path,headers=a,json={**body,**patch})).status_code==422
     results=await asyncio.gather(*(client.put(path,headers=a,json=body) for _ in range(2)))
@@ -24,7 +24,9 @@ async def test_preferences(client, users, issue_token):
     assert saved["display_name"]=="Имя" and saved["version"]
     assert (await client.get(path,headers=b)).json()==pref
     assert (await client.get("/reports/period?period=day",headers=a)).json()["timezone"]=="Asia/Tokyo"
-    assert (await client.put(path,headers=a,json=dict(saved,display_name=""))).json()["display_name"] is None
+    legacy_body = {k:v for k,v in saved.items() if k != "base_currency"}
+    updated = (await client.put(path, headers=a, json=dict(legacy_body, display_name=""))).json()
+    assert updated["display_name"] is None and updated["base_currency"] == "USD"
     assert (await client.put(path,headers=a,json=saved)).status_code==409
 
 

@@ -141,7 +141,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         update=SimpleNamespace(update_id=11, effective_user=SimpleNamespace(id=1),
             effective_message=msg,callback_query=query)
         draft=dict(key=10,nonce="abcdef012345",expires=time.monotonic()+60,
-                   category={1:"Demo"},wallet={2:"Cash"},day="today",
+                   category={1:"Demo"},wallet={2:"Cash"},currencies={2:"RUB"},day="today",
                    data=dict(type="expense",amount="2.00",category_id=1,wallet_id=2))
         ctx=SimpleNamespace(user_data=dict(draft=draft))
         with patch.object(main,"api_request",AsyncMock(side_effect=[{"valid":True},{"id":42},[]])) as api:

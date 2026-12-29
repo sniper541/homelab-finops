@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import Field, StrictBool
 
 from app.auth import get_current_user, get_bot_user
+from app.currencies import Currency
 from app.database import get_connection
 from app.kafka import publish_transaction_created
 from app.ledger import Key, Payload, Name, scoped, once
@@ -21,6 +22,7 @@ class Budget(Payload):
     amount: Amount
     category_id: Id | None = None
     version: Id | None = None
+    currency: Currency | None = None
 
 
 class Goal(Payload):
@@ -55,12 +57,16 @@ def settings(cur, uid):
 
 
 def available(cur, uid, wallet_id=None, category_id=None, expense=False):
-    if wallet_id and not cur.execute("""SELECT id FROM wallets WHERE user_id=%s AND id=%s
-        AND currency='RUB' AND archived_at IS NULL FOR SHARE""",(uid,wallet_id)).fetchone():
-        raise HTTPException(404,"Active RUB wallet not found")
+    wallet = None
+    if wallet_id:
+        wallet = cur.execute("""SELECT currency FROM wallets WHERE user_id=%s AND id=%s
+            AND archived_at IS NULL FOR SHARE""", (uid, wallet_id)).fetchone()
+        if not wallet:
+            raise HTTPException(404, "Active wallet not found")
     if category_id and not cur.execute("""SELECT id FROM categories WHERE user_id=%s AND id=%s
         AND is_active AND (NOT %s OR type='expense') FOR SHARE""",(uid,category_id,expense)).fetchone():
         raise HTTPException(404,"Active category not found")
+    return wallet["currency"] if wallet else None
 
 
 def overview(uid, month, response):
@@ -74,25 +80,25 @@ def overview(uid, month, response):
                               (month,zone)).fetchone()["d"]
             budgets=cur.execute("""
                 WITH expenses AS (
-                    SELECT t.category_id,sum(t.amount) AS spent
+                    SELECT t.category_id,t.currency,sum(t.amount) AS spent
                     FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
-                    WHERE t.user_id=%s AND t.currency='RUB' AND t.deleted_at IS NULL AND c.type='expense'
+                    WHERE t.user_id=%s AND t.currency IS NOT NULL AND t.deleted_at IS NULL AND c.type='expense'
                       AND t.occurred_at >= (%s::timestamp AT TIME ZONE %s)
                       AND t.occurred_at < ((%s::timestamp + interval '1 month') AT TIME ZONE %s)
-                    GROUP BY GROUPING SETS ((t.category_id),())
+                    GROUP BY t.currency, GROUPING SETS ((t.category_id),())
                 )
-                SELECT b.id,b.category_id,c.name,b.version,b.amount,coalesce(e.spent,0) AS spent
+                SELECT b.id,b.category_id,c.name,b.version,b.currency,b.amount,coalesce(e.spent,0) AS spent
                 FROM monthly_budgets b LEFT JOIN categories c ON c.user_id=b.user_id AND c.id=b.category_id
-                LEFT JOIN expenses e ON e.category_id IS NOT DISTINCT FROM b.category_id
-                WHERE b.user_id=%s AND b.period=%s AND b.currency='RUB'
-                ORDER BY b.category_id NULLS FIRST
+                LEFT JOIN expenses e ON e.currency=b.currency AND e.category_id IS NOT DISTINCT FROM b.category_id
+                WHERE b.user_id=%s AND b.period=%s
+                ORDER BY b.currency,b.category_id NULLS FIRST
             """,(uid,start,zone,start,zone,uid,start)).fetchall()
             for item in budgets:
                 used,limit=item["spent"],item["amount"]
                 item["state"]="over" if used>limit else "near" if used*100>=limit*threshold else "ok"
                 item.update(spent=format(used,".2f"),amount=format(limit,".2f"),remaining=format(limit-used,".2f"))
             goals=cur.execute("""
-                SELECT g.id,g.name,g.due_date,g.version,g.target,w.name AS wallet,
+                SELECT g.id,g.name,g.due_date,g.version,g.currency,g.target,w.name AS wallet,
                     w.opening_balance + coalesce((SELECT sum(CASE WHEN c.type='income' THEN t.amount ELSE -t.amount END)
                        FROM transactions t JOIN categories c ON (c.id,c.user_id)=(t.category_id,t.user_id)
                        WHERE t.user_id=g.user_id AND t.wallet_id=g.wallet_id AND t.deleted_at IS NULL),0)
@@ -100,17 +106,17 @@ def overview(uid, month, response):
                     - coalesce((SELECT sum(amount) FROM transfers WHERE user_id=g.user_id AND from_wallet=g.wallet_id),0)
                     AS balance
                 FROM savings_goals g JOIN wallets w ON w.user_id=g.user_id AND w.id=g.wallet_id
-                WHERE g.user_id=%s AND g.currency='RUB' AND g.archived_at IS NULL ORDER BY g.due_date,g.id
+                WHERE g.user_id=%s AND g.archived_at IS NULL ORDER BY g.due_date,g.id
             """,(uid,)).fetchall()
             for goal in goals:
                 goal.update(balance=format(goal["balance"],".2f"),target=format(goal["target"],".2f"))
             rules=cur.execute("""
-                SELECT r.id,w.name AS wallet,c.name,c.type,r.amount,r.cadence,r.local_zone,
+                SELECT r.id,w.name AS wallet,c.name,c.type,r.amount,r.currency,r.cadence,r.local_zone,
                     (r.next_due AT TIME ZONE r.local_zone)::date AS next_due,r.next_due<=now() AS due,
                     (w.archived_at IS NULL AND c.is_active) AS available
                 FROM recurring_rules r JOIN categories c ON (c.id,c.user_id)=(r.category_id,r.user_id)
                 JOIN wallets w ON (w.id,w.user_id)=(r.wallet_id,r.user_id)
-                WHERE r.user_id=%s AND r.enabled AND r.currency='RUB' ORDER BY r.next_due,r.id
+                WHERE r.user_id=%s AND r.enabled ORDER BY r.next_due,r.id
             """,(uid,)).fetchall()
             for rule in rules:
                 rule["amount"]=format(rule["amount"],".2f")
@@ -135,10 +141,10 @@ def budget(payload:Budget,key:Key,user=Depends(get_current_user)):
         def save():
             available(cur,uid,category_id=payload.category_id,expense=True)
             row=cur.execute("""INSERT INTO monthly_budgets AS b(user_id,period,category_id,currency,amount)
-                VALUES (%s,%s,%s,'RUB',%s)
+                VALUES (%s,%s,%s,%s,%s)
                 ON CONFLICT (user_id,period,currency,category_id) DO UPDATE
                 SET amount=excluded.amount,version=b.version+1 WHERE b.version=%s RETURNING id,version
-            """,(uid,payload.month,payload.category_id,payload.amount,payload.version)).fetchone()
+            """,(uid,payload.month,payload.category_id,payload.currency or "RUB",payload.amount,payload.version)).fetchone()
             if not row or (payload.version is not None and row["version"]==1):
                 raise HTTPException(409,"Reload budget")
             return row["id"]
@@ -152,10 +158,10 @@ def goal(payload:Goal,key:Key,user=Depends(get_current_user)):
         raise HTTPException(422,"Invalid name")
     with get_connection() as db, scoped(db,uid) as cur:
         def create():
-            available(cur,uid,payload.wallet_id)
+            currency=available(cur,uid,payload.wallet_id)
             return cur.execute("""INSERT INTO savings_goals(user_id,name,wallet_id,currency,target,due_date)
-                VALUES (%s,%s,%s,'RUB',%s,%s) RETURNING id""",
-                (uid,payload.name,payload.wallet_id,payload.target,payload.due_date)).fetchone()["id"]
+                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id""",
+                (uid,payload.name,payload.wallet_id,currency,payload.target,payload.due_date)).fetchone()["id"]
         return once(cur,uid,"plan.goal",key,payload,create)
 
 
@@ -177,11 +183,11 @@ def rule(payload:Rule,key:Key,user=Depends(get_current_user)):
         raise HTTPException(422,"Invalid date")
     with get_connection() as db, scoped(db,uid) as cur:
         def create():
-            available(cur,uid,payload.wallet_id,payload.category_id)
+            currency=available(cur,uid,payload.wallet_id,payload.category_id)
             zone,_=settings(cur,uid)
             return cur.execute("""INSERT INTO recurring_rules(user_id,wallet_id,category_id,currency,amount,
-                cadence,local_zone,next_due,enabled) VALUES (%s,%s,%s,'RUB',%s,%s,%s,%s::timestamp AT TIME ZONE %s,true)
-                RETURNING id""",(uid,payload.wallet_id,payload.category_id,payload.amount,payload.cadence,
+                cadence,local_zone,next_due,enabled) VALUES (%s,%s,%s,%s,%s,%s,%s,%s::timestamp AT TIME ZONE %s,true)
+                RETURNING id""",(uid,payload.wallet_id,payload.category_id,currency,payload.amount,payload.cadence,
                                 zone,payload.first_due,zone)).fetchone()["id"]
         return once(cur,uid,"plan.rule",key,payload,create)
 
@@ -213,9 +219,9 @@ def confirm(rule_id:Id,payload:Confirm,key:Key,user=Depends(get_current_user)):
             available(cur,uid,r["wallet_id"],r["category_id"])
             row=cur.execute("""INSERT INTO transactions(user_id,category_id,amount,occurred_at,wallet_id,
                 currency,source,recurring_rule_id,scheduled_for)
-                VALUES (%s,%s,%s,%s,%s,'RUB','recurring',%s,%s)
-                RETURNING id,user_id,category_id,amount,description,occurred_at,created_at""",
-                (uid,r["category_id"],r["amount"],r["next_due"],r["wallet_id"],rule_id,r["next_due"])).fetchone()
+                VALUES (%s,%s,%s,%s,%s,%s,'recurring',%s,%s)
+                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at""",
+                (uid,r["category_id"],r["amount"],r["next_due"],r["wallet_id"],r["currency"],rule_id,r["next_due"])).fetchone()
             # Keep the original day after short months (31 Jan -> 29 Feb -> 31 Mar).
             cur.execute("""
                 WITH anchor AS (

@@ -1,3 +1,5 @@
+export const currencies = ["RUB", "USD", "EUR", "THB", "TRY", "AED", "CNY"] as const;
+
 export type CategoryType = "income" | "expense";
 
 export type Category = {

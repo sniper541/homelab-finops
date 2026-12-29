@@ -5,10 +5,11 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
+from app.currencies import CURRENCY_MINOR_UNITS, Currency, rate_cache, rounded, valuation
 from app.database import get_connection
 
 
@@ -21,23 +22,14 @@ Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Icon = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
 Key = Annotated[UUID, Header(alias="Idempotency-Key")]
 
-CURRENCY_MINOR_UNITS = dict(RUB=2, USD=2, EUR=2, THB=2, TRY=2, AED=2, CNY=2)
-
 
 class NewWallet(Payload):
     name: Name
     kind: Literal["cash", "card", "savings", "deposit", "electronic", "custom"]
-    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    currency: Currency
     opening_balance: Decimal = Field(default=Decimal("0"), max_digits=16, decimal_places=2)
     icon: Icon = "wallet"
     color: Color = "#18765A"
-
-    @field_validator("currency")
-    @classmethod
-    def supported_currency(cls, currency):
-        if currency not in CURRENCY_MINOR_UNITS:
-            raise ValueError("Unsupported currency")
-        return currency
 
 
 class EditWallet(Payload):
@@ -53,6 +45,13 @@ class Move(Payload):
     to_wallet: int = Field(gt=0, le=2**63-1)
     amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
     exchange_rate: Decimal | None = Field(default=None, gt=0, max_digits=28, decimal_places=12)
+    use_reference_rate: Literal[True] | None = None
+
+    @model_validator(mode="after")
+    def one_rate(self):
+        if self.exchange_rate is not None and self.use_reference_rate:
+            raise ValueError("Choose one rate source")
+        return self
 
 
 def scoped(db, uid):
@@ -65,7 +64,7 @@ def scoped(db, uid):
 def once(cur, uid, action, key, payload, create):
     # Serialize retries even before the first receipt exists.
     # Preserve receipt bytes produced before these optional fields were added.
-    exclude = {name for name in ("tags", "exchange_rate") if getattr(payload, name, None) is None}
+    exclude = {name for name in ("tags", "exchange_rate", "use_reference_rate", "currency") if getattr(payload, name, None) is None}
     digest = sha256(payload.model_dump_json(exclude=exclude).encode()).digest()
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (f"{uid}/{action}/{key}",))
@@ -85,11 +84,8 @@ def once(cur, uid, action, key, payload, create):
 def ledger_router(identity):
     router = APIRouter(tags=["Ledger"])
 
-    @router.get("/wallets/totals")
-    def totals(user=Depends(identity)):
-        uid = user["id"]
-        with get_connection() as db, scoped(db, uid) as cur:
-            return cur.execute("""
+    def wallet_totals(cur, uid):
+        return cur.execute("""
                 WITH active AS (
                   SELECT id, currency, opening_balance FROM wallets
                   WHERE user_id=%(uid)s AND archived_at IS NULL
@@ -105,6 +101,22 @@ def ledger_router(identity):
                 SELECT currency, count(DISTINCT a.id) AS accounts, sum(amount)::text AS balance
                 FROM active a JOIN amounts USING (id) GROUP BY currency ORDER BY currency
             """, {"uid":uid}).fetchall()
+
+    @router.get("/wallets/totals")
+    def totals(user=Depends(identity)):
+        uid = user["id"]
+        with get_connection() as db, scoped(db, uid) as cur:
+            return wallet_totals(cur, uid)
+
+    @router.get("/wallets/valuation")
+    def estimate(user=Depends(identity)):
+        uid = user["id"]
+        with get_connection() as db, scoped(db, uid) as cur:
+            setting = cur.execute("SELECT base_currency FROM user_settings WHERE user_id=%s", (uid,)).fetchone()
+            base = setting["base_currency"] if setting else "RUB"
+            rows = wallet_totals(cur, uid)
+        rates, stale = rate_cache.get() if any(row["currency"] != base for row in rows) else (None, False)
+        return valuation(rows, base, rates, stale)
 
     @router.get("/wallets")
     def wallets(user=Depends(identity), archived: bool = False,
@@ -166,6 +178,7 @@ def ledger_router(identity):
         uid = user["id"]
         if payload.from_wallet == payload.to_wallet:
             raise HTTPException(422, "Choose different wallets")
+        rates, stale = rate_cache.get() if payload.use_reference_rate else (None, False)
         with get_connection() as db, scoped(db, uid) as cur:
             def insert():
                 rows = cur.execute("""
@@ -179,30 +192,39 @@ def ledger_router(identity):
                 target = currencies[payload.to_wallet]
                 rate = payload.exchange_rate
                 if source == target:
-                    if rate is not None:
+                    if rate is not None or payload.use_reference_rate:
                         raise HTTPException(422, "Same-currency transfers do not take a rate")
                     return cur.execute("""
                         INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,request_id)
                         VALUES (%s,%s,%s,%s,%s,%s) RETURNING id
                     """, (uid,payload.from_wallet,payload.to_wallet,source,
                           payload.amount,key)).fetchone()["id"]
-                if rate is None:
-                    raise HTTPException(422, "Cross-currency transfers require an exchange rate")
                 if source not in CURRENCY_MINOR_UNITS or target not in CURRENCY_MINOR_UNITS:
                     raise HTTPException(422, "Unsupported transfer currency")
-                quantum = Decimal(1).scaleb(-CURRENCY_MINOR_UNITS[target])
+                if payload.use_reference_rate:
+                    rate = rates.cross(source, target) if rates and not stale else None
+                    if rate is None:
+                        raise HTTPException(422, "Reference rate unavailable, enter a manual rate")
+                if rate is None:
+                    raise HTTPException(422, "Cross-currency transfers require an exchange rate")
                 with localcontext() as context:
                     context.prec = 48
-                    credited = (payload.amount * rate).quantize(quantum, rounding=ROUND_HALF_UP)
+                    rate = rate.quantize(Decimal("0.000000000001"), rounding=ROUND_HALF_UP)
+                    if not 0 < rate < 10**16:
+                        raise HTTPException(422, "Exchange rate is out of range")
+                    credited = rounded(payload.amount * rate, target)
                 if not 0 < credited < 10**16:
                     raise HTTPException(422, "Credited amount is out of range")
                 return cur.execute("""
                     INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,request_id,
                                           to_currency,to_amount,exchange_rate,rate_observed_at,rate_source,rate_manual)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,statement_timestamp(),'manual',true)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                            coalesce(%s::date::timestamp AT TIME ZONE 'Europe/Moscow', statement_timestamp()),
+                            %s,%s)
                     RETURNING id
                 """, (uid,payload.from_wallet,payload.to_wallet,source,payload.amount,key,
-                      target,credited,rate)).fetchone()["id"]
+                      target,credited,rate,rates.effective_date if payload.use_reference_rate else None,
+                      "cbr" if payload.use_reference_rate else "manual", not payload.use_reference_rate)).fetchone()["id"]
             return once(cur, uid, "transfer", key, payload, insert)
 
     return router

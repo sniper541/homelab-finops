@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
 from app.auth import get_current_user, verify_access_token
+from app.currencies import Currency
 from app.database import get_connection
 from app.ledger import Key, scoped
 
@@ -28,6 +29,7 @@ class Settings(Request):
     display_name: str | None = Field(max_length=80)
     timezone: str = Field(max_length=64, pattern=r"^(UTC|[A-Za-z]+/[A-Za-z0-9_+/-]+)$")
     version: AwareDatetime | None
+    base_currency: Currency | None = None
 
 
 class Confirm(Request):
@@ -41,9 +43,9 @@ class Cancel(Request):
 @router.get("/preferences")
 def preferences(user=Depends(get_current_user)):
     with get_connection() as db, scoped(db, user["id"]) as cur:
-        return cur.execute("""SELECT display_name,timezone,updated_at AS version
+        return cur.execute("""SELECT display_name,timezone,base_currency,updated_at AS version
                               FROM user_settings WHERE user_id=%s""", (user["id"],)).fetchone() or {
-            "display_name": None, "timezone": "Europe/Moscow", "version": None}
+            "display_name": None, "timezone": "Europe/Moscow", "base_currency": "RUB", "version": None}
 
 
 @router.put("/preferences")
@@ -56,16 +58,17 @@ def save(settings: Settings, user=Depends(get_current_user)):
         if not cur.execute("SELECT 1 FROM pg_timezone_names WHERE name=%s", (settings.timezone,)).fetchone():
             raise HTTPException(422, "Invalid timezone")
         if settings.version is None:
-            row = cur.execute("""INSERT INTO user_settings(user_id,display_name,timezone)
-                                 VALUES (%s,%s,%s) ON CONFLICT(user_id) DO NOTHING
-                                 RETURNING display_name,timezone,updated_at AS version""",
-                              (uid, name, settings.timezone)).fetchone()
+            row = cur.execute("""INSERT INTO user_settings(user_id,display_name,timezone,base_currency)
+                                 VALUES (%s,%s,%s,coalesce(%s,'RUB')) ON CONFLICT(user_id) DO NOTHING
+                                 RETURNING display_name,timezone,base_currency,updated_at AS version""",
+                              (uid, name, settings.timezone, settings.base_currency)).fetchone()
         else:
             row = cur.execute("""UPDATE user_settings SET display_name=%s,timezone=%s,
+                                 base_currency=coalesce(%s,base_currency),
                                  updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond')
                                  WHERE user_id=%s AND updated_at=%s
-                                 RETURNING display_name,timezone,updated_at AS version""",
-                              (name, settings.timezone, uid, settings.version)).fetchone()
+                                 RETURNING display_name,timezone,base_currency,updated_at AS version""",
+                              (name, settings.timezone, settings.base_currency, uid, settings.version)).fetchone()
         if not row:
             raise HTTPException(409, "Reload preferences")
         return row

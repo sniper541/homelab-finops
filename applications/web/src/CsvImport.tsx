@@ -5,7 +5,7 @@ import "./csv.css";
 
 type Wallet={name:string;id:number;currency:string};
 type Upload={csv:string;wallet_id:number};
-type Preview={receipt:string;wallet:string;timezone:string;income:string;expense:string;
+type Preview={receipt:string;wallet:string;currency?:string;timezone:string;income:string;expense:string;
   rows:{row:number;date:string;category:string;type:string;amount:string;description:string|null}[]};
 export const template="date;type;category;amount;description";
 const api=import.meta.env.VITE_API_BASE_URL??"/api";
@@ -32,12 +32,12 @@ export async function upload<T>(file:Upload,signal:AbortSignal,receipt?:string):
 export function PreviewRows({data}:{data:Preview}){
   return <>
     <p>{data.wallet} · {data.timezone} · записей {data.rows.length}</p>
-    <p>Доходы {moneyText(data.income,"₽")} · расходы {moneyText(data.expense,"₽")}</p>
+    <p>Доходы {moneyText(data.income,data.currency??"RUB")} · расходы {moneyText(data.expense,data.currency??"RUB")}</p>
     <div className="csv-rows" role="region" aria-label="Строки импорта" tabIndex={0}>
       {data.rows.map(r=><div key={r.row}>
         <small>{r.date.split("-").reverse().join(".")}</small>
         <span>{r.category}{r.description?" · "+r.description:""}</span>
-        <strong>{r.type==="income"?"+":"−"}{moneyText(r.amount,"₽")}</strong>
+        <strong>{r.type==="income"?"+":"−"}{moneyText(r.amount,data.currency??"RUB")}</strong>
       </div>)}
     </div>
   </>;
@@ -63,8 +63,8 @@ export default function CsvImport({onRefresh}:{onRefresh:()=>void}){
           const page=await ledgerRequest("/wallets?limit=200&after="+(rows.at(-1)?.id??0),{signal:c.signal});
           rows.push(...page);if(page.length<200)break;
         }
-        const usable=rows.filter(w=>w.currency==="RUB");
-        if(!usable.length)throw new Error("Сначала создайте рублёвый счёт.");
+        const usable=rows;
+        if(!usable.length)throw new Error("Сначала создайте счёт.");
         setAccounts(usable);
       }else if(action==="preview"&&form){
         const source=form.get("file");
@@ -91,11 +91,11 @@ export default function CsvImport({onRefresh}:{onRefresh:()=>void}){
     <summary>Импорт операций из CSV</summary>
     <p>UTF-8, до 100 строк и 128 КиБ. Разделитель — точка с запятой. Первая строка файла</p>
     <code>{template}</code>
-    <p>Дата в формате ГГГГ-ММ-ДД, тип income или expense, точное название активной категории, положительная сумма в рублях и комментарий. Время — 12:00 по профилю.</p>
+    <p>Дата в формате ГГГГ-ММ-ДД, тип income или expense, точное название активной категории, положительная сумма в валюте счёта и комментарий. Время — 12:00 по профилю.</p>
     {!pending&&!accounts.length&&<button className="ghost-button" disabled={busy} onClick={()=>run("load")}>Выбрать счёт и файл</button>}
     {!pending&&accounts.length>0&&<form className="library-form" onSubmit={e=>{e.preventDefault();void run("preview",new FormData(e.currentTarget));}}>
       <label>Счёт<select name="wallet" required disabled={busy}><option value="">Выберите счёт</option>
-        {accounts.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+        {accounts.map(w=><option key={w.id} value={w.id}>{w.name} · {w.currency}</option>)}</select></label>
       <label>CSV<input name="file" type="file" accept=".csv,text/csv" required disabled={busy}/></label>
       <button className="primary-button" disabled={busy}>Предпросмотр</button>
     </form>}

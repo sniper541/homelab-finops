@@ -1,9 +1,10 @@
 import Administration from "./Administration";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "./auth";
+import { currencies } from "./domain";
 import "./personal.css";
 
-type Preferences = {display_name:string|null; timezone:string; version:string|null};
+type Preferences = {display_name:string|null; timezone:string; base_currency?:string; version:string|null};
 type Review = {pending:false} | {pending:true; request_id:string; created_at:string};
 type Path = "preferences" | "deletion-request" | "deletion-request/cancel";
 
@@ -70,6 +71,10 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
         <label>Часовой пояс<input required disabled={busy} list="profile-zones" maxLength={64} value={pref.timezone}
           onChange={e=>setPref({...pref,timezone:e.target.value})}/></label>
         <datalist id="profile-zones">{["UTC",...zones()].map(zone=><option key={zone} value={zone}/>)}</datalist>
+        <label>Валюта общей оценки<select disabled={busy} value={pref.base_currency??"RUB"}
+          onChange={e=>setPref({...pref,base_currency:e.target.value})}>
+          {currencies.map(currency=><option key={currency}>{currency}</option>)}
+        </select></label>
         <button className="primary-button" disabled={busy}>Сохранить профиль</button>
       </form>}
       <button className="ghost-button" disabled={busy} onClick={()=>run("load")}>{pref?"Загрузить заново":"Открыть настройки"}</button>

@@ -32,7 +32,7 @@ from gateway import BOT_ID, ORIGIN, serve
 
 API_URL = os.getenv("FINOPS_API_URL", "https://api.sniper541.com")
 
-AMOUNT, CATEGORY, DESCRIPTION, WALLET, CONFIRM = range(5)
+AMOUNT, CATEGORY, DESCRIPTION, WALLET, CONFIRM, RATE = range(6)
 
 
 async def private_chat_only(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -283,6 +283,10 @@ async def remove_draft(uid, key):
         return None
 
 
+def wallet_choices(rows):
+    return {w["id"]: f"{w['name']} · {w['currency']}" for w in rows}
+
+
 async def resume(update, context):
     uid = update.effective_user.id
     try:
@@ -295,8 +299,9 @@ async def resume(update, context):
         kind = data.pop("kind")
         quick = data.pop("quick")
         rows = await api_request("GET", "/wallets", telegram_id=uid, params={"limit":200})
-        wallets = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
+        wallets = wallet_choices(rows)
         draft = dict(data=data, key=saved["draft_key"], wallet=wallets, quick=quick,
+                     currencies={w["id"]: w["currency"] for w in rows},
                      nonce=secrets.token_hex(6), expires=expires, transfer=kind=="transfer")
         if kind != "transfer":
             cats = await api_request("GET", "/categories", telegram_id=uid, params={"type":kind})
@@ -339,9 +344,9 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
     except (httpx.HTTPError, RuntimeError, KeyError, ValueError):
         await update.message.reply_text("Не удалось подготовить запись. Проверьте /start и повторите ввод.")
         return ConversationHandler.END
-    wallets = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
+    wallets = wallet_choices(rows)
     if not wallets or not cats:
-        await update.message.reply_text("Черновик не создан. Нужны счёт в RUB и категория. Откройте /setup и повторите ввод.")
+        await update.message.reply_text("Черновик не создан. Нужны активный счёт и категория. Откройте /setup и повторите ввод.")
         return ConversationHandler.END
     choices = {c["id"]:c["name"] for c in cats}
     matches = [i for i, name in choices.items() if " ".join(name.casefold().split()) == hint]
@@ -351,6 +356,7 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
     if len(wallets) == 1:
         data["wallet_id"] = next(iter(wallets))
     draft = dict(data=data, category=choices, wallet=wallets, quick=hint is not None,
+                 currencies={w["id"]: w["currency"] for w in rows},
                  nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600,
                  day=when.strftime("%d.%m.%Y") if yesterday else "сейчас")
     remember(context.user_data, draft, update.effective_user.id)
@@ -363,7 +369,7 @@ async def begin_transfer(update, context):
     context.user_data["transaction_type"] = "transfer"
     await update.effective_message.reply_text(
         "Перевод между своими счетами в FinOps. Банковского платежа не будет.\n"
-        "Введите сумму в RUB или /cancel.")
+        "Введите сумму в валюте счёта списания или /cancel.")
     return AMOUNT
 
 
@@ -374,11 +380,12 @@ async def prepare_transfer(update, context, amount):
     except (httpx.HTTPError, RuntimeError):
         await update.message.reply_text("Счета недоступны. Повторите /transfer позже.")
         return ConversationHandler.END
-    choices = {w["id"]:w["name"] for w in rows if w["currency"] == "RUB"}
+    choices = wallet_choices(rows)
     if len(choices) < 2:
-        await update.message.reply_text("Для перевода нужны два активных счёта в RUB. См. /balance.")
+        await update.message.reply_text("Для перевода нужны два активных счёта. См. /balance.")
         return ConversationHandler.END
     draft = dict(data={"amount":amount}, wallet=choices, transfer=True,
+                 currencies={w["id"]: w["currency"] for w in rows},
                  nonce=secrets.token_hex(6), key=update.update_id, expires=time.monotonic()+600)
     remember(context.user_data, draft, update.effective_user.id)
     return await persist(update, context, draft)
@@ -404,7 +411,7 @@ def steps(draft):
     if draft.get("transfer"):
         return [("from_wallet","wallet","Откуда перевести",WALLET),
                 ("to_wallet","wallet","Куда перевести",WALLET)]
-    return [("wallet_id","wallet","Выберите счёт в RUB",WALLET),
+    return [("wallet_id","wallet","Выберите счёт",WALLET),
             ("category_id","category","Выберите категорию",CATEGORY)]
 
 
@@ -424,6 +431,11 @@ async def advance(message, draft, page=0):
         await message.reply_text(title+" · отмена /cancel", reply_markup=InlineKeyboardMarkup(buttons),
                                  protect_content=True)
         return state
+    if draft.get("transfer"):
+        source, target = (draft["currencies"][data[field]] for field in ("from_wallet", "to_wallet"))
+        if source != target and "exchange_rate" not in data:
+            await message.reply_text(f"Введите курс в {target} за 1 {source} или /cancel.")
+            return RATE
     if not draft.get("transfer") and not draft["quick"] and "description" not in data:
         await message.reply_text("Введите комментарий или отправьте минус (-), чтобы пропустить.")
         return DESCRIPTION
@@ -438,11 +450,14 @@ async def advance(message, draft, page=0):
 def summary(draft):
     data = draft["data"]
     if draft.get("transfer"):
-        return (f"Перевод · {data['amount']} RUB\n"
+        source, target = (draft["currencies"][data[field]] for field in ("from_wallet", "to_wallet"))
+        rate = f"\nКурс · {data['exchange_rate']} {target} за 1 {source}" if "exchange_rate" in data else ""
+        return (f"Перевод · {data['amount']} {source}\n"
                 f"Откуда · {draft['wallet'][data['from_wallet']]}\n"
-                f"Куда · {draft['wallet'][data['to_wallet']]}")
+                f"Куда · {draft['wallet'][data['to_wallet']]}{rate}")
     title = "Доход" if data["type"] == "income" else "Расход"
-    return (f"{title} · {data['amount']} RUB · {draft['day']}\n"
+    currency = draft["currencies"][data["wallet_id"]]
+    return (f"{title} · {data['amount']} {currency} · {draft['day']}\n"
             f"Категория · {draft['category'][data['category_id']]}\n"
             f"Счёт · {draft['wallet'][data['wallet_id']]}"
             + ("\nКомментарий · "+data["description"] if data.get("description") else ""))
@@ -490,6 +505,19 @@ async def choose(update, context):
     return await persist(update, context, draft)
 
 
+async def receive_rate(update, context):
+    draft = context.user_data.get("draft")
+    if not draft or time.monotonic() >= draft["expires"]:
+        await update.message.reply_text("Срок ввода истёк. Начните заново через /transfer.")
+        return ConversationHandler.END
+    value = update.message.text.strip().replace(",", ".")
+    if not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,12})?", value) or Decimal(value) <= 0:
+        await update.message.reply_text("Введите положительный курс с точностью до 12 знаков или /cancel.")
+        return RATE
+    draft["data"]["exchange_rate"] = value
+    return await persist(update, context, draft)
+
+
 async def receive_description(update, context):
     if "draft" not in context.user_data:
         await update.message.reply_text("Срок ввода истёк. Начните заново через /menu.")
@@ -515,7 +543,7 @@ async def commit_entry(update, draft):
         try:
             rows = await api_request("GET", "/wallets", telegram_id=uid, params={"after":wid-1,"limit":1})
             if rows and rows[0]["id"] == wid:
-                reply += f"\nОстаток · {rows[0]['balance']} RUB"
+                reply += f"\nОстаток · {rows[0]['balance']} {rows[0]['currency']}"
         except Exception:
             reply += "\nПроверьте остаток через /balance."
     try:
@@ -537,14 +565,14 @@ def reminder_lines(plans):
             continue
         title = "Расход" if rule["type"]=="expense" else "Доход"
         status = "к подтверждению" if rule["available"] else "проверьте счёт и категорию"
-        rows.append(f"{rule['next_due']} · {title} · {rule['name'][:50]} · {rule['amount']} RUB · {status}")
+        rows.append(f"{rule['next_due']} · {title} · {rule['name'][:50]} · {rule['amount']} {rule.get('currency', 'RUB')} · {status}")
     for budget in plans["budgets"]:
         if budget["state"] not in ("near","over"):
             continue
         name = budget["name"] or "Все расходы"
         remaining = Decimal(budget["remaining"])
         status = "превышение" if remaining<0 else "осталось"
-        rows.append(f"Лимит · {name[:50]} · {status} {abs(remaining):.2f} RUB")
+        rows.append(f"Лимит · {name[:50]} · {status} {abs(remaining):.2f} {budget.get('currency', 'RUB')}")
     return rows
 
 
@@ -578,7 +606,7 @@ async def plans(update, context):
         await acknowledge(update.callback_query)
     try:
         result = await api_request("GET", "/plans", telegram_id=update.effective_user.id)
-        lines = [f"Планы · {result['month'][:7]} · RUB"]
+        lines = [f"Планы · {result['month'][:7]}"]
         for key,title,left,right in [("budgets","Бюджеты","spent","amount"),
                                      ("goals","Цели","balance","target"),
                                      ("rules","Регулярные операции","next_due","amount")]:
@@ -590,7 +618,7 @@ async def plans(update, context):
                 if key in ("goals","budgets") and Decimal(row[right])>0:
                     ratio = Decimal(row[left])*100/Decimal(row[right])
                     progress = f" · {ratio:.1f}%"
-                lines.append(f"{name[:50]} · {row[left]} / {row[right]}{progress}")
+                lines.append(f"{name[:50]} · {row[left]} / {row[right]} {row.get('currency', 'RUB')}{progress}")
         lines.append("\nДо пяти строк в разделе. Управление и подтверждение в приложении.")
         text = "\n".join(lines)
     except (httpx.HTTPError, RuntimeError, KeyError):
@@ -843,6 +871,7 @@ def build(worker):
             CATEGORY: [CallbackQueryHandler(choose, pattern=r"^(category|page):[a-f0-9]{12}:[0-9]{1,19}$")],
             WALLET: [CallbackQueryHandler(choose, pattern=r"^(wallet|page):[a-f0-9]{12}:[0-9]{1,19}$")],
             CONFIRM: [CallbackQueryHandler(choose, pattern=r"^(save|discard):[a-f0-9]{12}$")],
+            RATE: [MessageHandler(filters.TEXT & ~filters.COMMAND, receive_rate)],
             DESCRIPTION: [
                 MessageHandler(
                     filters.TEXT & ~filters.COMMAND,

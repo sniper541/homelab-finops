@@ -10,7 +10,7 @@ ROW='2025-03-01;expense;Кафе;12,35;"Кофе; чай"'
 async def test_csv(client,users,issue_token,monkeypatch):
     a,b=[{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     wallet=(await client.post("/wallets",headers={**a,"Idempotency-Key":str(uuid4())},
-                              json={"name":"Cash","kind":"cash","currency":"RUB"})).json()["id"]
+                              json={"name":"Cash","kind":"cash","currency":"USD"})).json()["id"]
     for kind,name in [("expense","Кафе"),("income","Pay")]:
         await client.post("/categories",headers=a,json=dict(name=name,type=kind))
     data=dict(wallet_id=wallet,csv="\ufeff"+HEADER+"\n"+ROW+"\n2025-03-02;income;Pay;100.00;")
@@ -26,6 +26,7 @@ async def test_csv(client,users,issue_token,monkeypatch):
     result=await preview(a,data)
     assert result.status_code==200 and "no-store" in result.headers["cache-control"]
     receipt=result.json()["receipt"]
+    assert result.json()["currency"]=="USD"
     assert result.json()["expense"]=="12.35" and result.json()["income"]=="100.00"
     assert (await client.get("/transactions",headers=a)).json()==[]
     assert (await apply(a,dict(data,csv=data["csv"].replace("12,35","15,20")),receipt)).status_code==409
@@ -38,7 +39,7 @@ async def test_csv(client,users,issue_token,monkeypatch):
         assert r.status_code==200 and r.json()["count"]==2
     assert len(events)==2
     rows=(await client.get("/transactions",headers=a)).json()
-    assert len(rows)==2 and all(r["source"]=="import" for r in rows)
+    assert len(rows)==2 and all(r["source"]=="import" and r["currency"]=="USD" for r in rows)
     assert rows[-1]["description"]=="Кофе; чай"
     assert (await preview(a,data)).status_code==409
     assert (await preview(a,dict(data,csv=HEADER+"\n"+ROW))).status_code==409

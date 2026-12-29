@@ -1,16 +1,16 @@
 import {useEffect,useRef,useState} from "react";
-import type {Category} from "./domain";
+import {currencies,type Category} from "./domain";
 import {ledgerRequest,moneyText} from "./Wallets";
 import "./planning.css";
 
 const cycle={day:"День",week:"Неделя",month:"Месяц",year:"Год"};
-type Budget={id:number;category_id:number|null;name:string|null;amount:string;spent:string;remaining:string;state:"ok"|"near"|"over";version:number};
-type Goal={id:number;name:string;wallet:string;balance:string;target:string;version:number;due_date:string|null};
-type Rule={id:number;type:string;name:string;wallet:string;amount:string;cadence:keyof typeof cycle;next_due:string;local_zone:string;due:boolean;available:boolean};
+type Budget={id:number;currency?:string;category_id:number|null;name:string|null;amount:string;spent:string;remaining:string;state:"ok"|"near"|"over";version:number};
+type Goal={id:number;currency?:string;name:string;wallet:string;balance:string;target:string;version:number;due_date:string|null};
+type Rule={id:number;currency?:string;type:string;name:string;wallet:string;amount:string;cadence:keyof typeof cycle;next_due:string;local_zone:string;due:boolean;available:boolean};
 type Plans={month:string;timezone:string;threshold:number;budgets:Budget[];goals:Goal[];rules:Rule[]};
 type Mode="budgets"|"goals"|"rules";
 type Account={id:number;name:string;currency:string};
-const money=(s:string)=>moneyText(s,"₽");
+const money=(s:string,currency="RUB")=>moneyText(s,currency);
 const date=(s:string)=>s.split("-").reverse().join(".");
 const title={budgets:"Лимит расходов", goals:"Цель", rules:"Регулярная операция"};
 
@@ -19,10 +19,11 @@ export function planBody(mode:Mode,form:FormData,plans:Plans) {
   const amount=field("amount").replace(",",".");
   if(!/^\d{1,12}(\.\d{1,2})?$/.test(amount)||!/[1-9]/.test(amount))throw new Error("Проверьте сумму.");
   const category_id=Number(field("category"))||null;
-  if(mode==="budgets")return {amount,month:plans.month,category_id,
-    version:plans.budgets.find(b=>b.category_id===category_id)?.version??null};
+  const currency=field("currency");
+  if(mode==="budgets")return {amount,month:plans.month,category_id,...(currency?{currency}:{}),
+    version:plans.budgets.find(b=>b.category_id===category_id && (b.currency??"RUB")===(currency||"RUB"))?.version??null};
   const wallet_id=Number(field("wallet"));
-  if(!wallet_id)throw new Error("Выберите рублёвый счёт.");
+  if(!wallet_id)throw new Error("Выберите счёт.");
   if(mode==="goals")return {target:amount,wallet_id,name:field("name"),due_date:field("date")||null};
   return {amount,wallet_id,category_id,cadence:field("cadence"),first_due:field("date")};
 }
@@ -55,7 +56,7 @@ export default function Planning({categories,refresh,onRefresh}:{categories:Cate
         wallets.push(...page);
         if(page.length<200)break;
       }
-      if(live){setPlans(data);setAccounts(wallets.filter(w=>w.currency==="RUB"));}
+      if(live){setPlans(data);setAccounts(wallets);}
     }
     read().catch(()=>{if(live)setError("Не удалось загрузить планы.");});
     return ()=>{live=false;};
@@ -88,7 +89,7 @@ export default function Planning({categories,refresh,onRefresh}:{categories:Cate
     {notice&&<p role="status">{notice}</p>}
     {!plans&&!error&&<p>Загружаем планы…</p>}
     {plans&&<>
-      <p>Только рублёвые счета. Порог предупреждения — {plans.threshold}%. Переводы и записи без валюты в расходы не входят.</p>
+      <p>Порог предупреждения — {plans.threshold}%. Переводы и записи без валюты в расходы не входят.</p>
       <div className="history-tools">
         {(Object.keys(title) as Mode[]).map(k=><button key={k} className="ghost-button" disabled={busy}
           aria-pressed={mode===k} onClick={()=>{setAction(undefined);setMode(mode===k?undefined:k);setError("");setNotice("");}}>{title[k]}</button>)}
@@ -100,18 +101,20 @@ export default function Planning({categories,refresh,onRefresh}:{categories:Cate
       }}>
         {mode==="goals"&&<label>Название цели<input name="name" required maxLength={100}/></label>}
         {mode!=="budgets"&&<label>Счёт<select required name="wallet">
-          <option value="">{accounts.length?"Выберите счёт":"Нужен рублёвый счёт"}</option>
-          {accounts.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></label>}
+          <option value="">{accounts.length?"Выберите счёт":"Нужен активный счёт"}</option>
+          {accounts.map(w=><option key={w.id} value={w.id}>{w.name} · {w.currency}</option>)}</select></label>}
         {mode!=="goals"&&<label>Категория<select name="category" required={mode==="rules"}>
           <option value="">{mode==="budgets"?"Все расходы":"Выберите категорию"}</option>
           {categories.filter(c=>mode==="rules"||c.type==="expense").map(c=><option key={c.id} value={c.id}>
             {c.type==="income"?"+":"−"} {c.name}</option>)}</select></label>}
-        <label>Сумма, ₽<input name="amount" required inputMode="decimal" placeholder="0,00"/></label>
+        {mode==="budgets"&&<label>Валюта лимита<select name="currency">
+          {currencies.map(currency=><option key={currency}>{currency}</option>)}</select></label>}
+        <label>Сумма<input name="amount" required inputMode="decimal" placeholder="0,00"/></label>
         {mode==="rules"&&<label>Интервал<select name="cadence" defaultValue="month">{Object.entries(cycle).map(([v,n])=>
           <option key={v} value={v}>{n}</option>)}</select></label>}
         {mode!=="budgets"&&<label>{mode==="rules"?"Первая дата":"Срок цели, необязательно"}
           <input type="date" name="date" required={mode==="rules"} min="1900-01-01" max="9998-12-31"/></label>}
-        {mode==="budgets"&&<p>Если лимит уже задан для этой категории и месяца, сумма заменит прежнюю.</p>}
+        {mode==="budgets"&&<p>Если лимит уже задан для этой категории, месяца и валюты, сумма заменит прежнюю.</p>}
         <button className="primary-button" disabled={busy}>{busy?"Сохраняем…":"Сохранить"}</button>
       </form>}
       <div className="plan-cards">
@@ -119,24 +122,24 @@ export default function Planning({categories,refresh,onRefresh}:{categories:Cate
           {!plans.budgets.length&&<p>Лимиты не заданы.</p>}
           {plans.budgets.map(b=><div key={b.id} data-state={b.state}>
             <strong>{b.name??"Все расходы"}</strong>
-            <span>{money(b.spent)} из {money(b.amount)}</span>
+            <span>{money(b.spent,b.currency)} из {money(b.amount,b.currency)}</span>
             <Progress value={b.spent} target={b.amount}/>
-            <small>{b.state==="over"?"Превышение на "+money(b.remaining.slice(1)):
-              (b.state==="near"?"Порог достигнут. ":"")+"Осталось "+money(b.remaining)}</small>
+            <small>{b.state==="over"?"Превышение на "+money(b.remaining.slice(1),b.currency):
+              (b.state==="near"?"Порог достигнут. ":"")+"Осталось "+money(b.remaining,b.currency)}</small>
           </div>)}</article>
         <article><h3>Цели</h3><small>Показан весь остаток счёта. Деньги не резервируются.</small>
           {!plans.goals.length&&<p>Целей пока нет.</p>}
           {plans.goals.map(g=><div key={g.id}><strong>{g.name}</strong><small>{g.wallet}{g.due_date?" · до "+date(g.due_date):""}</small>
-            <span>{money(g.balance)} из {money(g.target)}</span>
+            <span>{money(g.balance,g.currency)} из {money(g.target,g.currency)}</span>
             <Progress value={g.balance} target={g.target}/>
             <button disabled={busy} className="ghost-button" onClick={()=>ask("goals/"+g.id+"/archive?version="+g.version,"Архивировать цель «"+g.name+"»?")}>В архив</button>
           </div>)}</article>
         <article><h3>По расписанию</h3><small>Каждую запись нужно подтвердить. Автосписаний нет.</small>
           {!plans.rules.length&&<p>Расписание пусто.</p>}
-          {plans.rules.map(r=><div key={r.id}><strong>{r.name} · {r.type==="income"?"+":"−"}{money(r.amount)}</strong>
+          {plans.rules.map(r=><div key={r.id}><strong>{r.name} · {r.type==="income"?"+":"−"}{money(r.amount,r.currency)}</strong>
             <small>{r.wallet} · {cycle[r.cadence]} · {date(r.next_due)} · {r.local_zone}</small>
             {!r.available?<small>Счёт или категория в архиве</small>:r.due&&<button disabled={busy} className="primary-button"
-              onClick={()=>ask("rules/"+r.id+"/confirm","Записать "+(r.type==="income"?"доход":"расход")+" «"+r.name+"» на "+money(r.amount)+" по счёту «"+r.wallet+"» за "+date(r.next_due)+"?",{due:r.next_due,confirm:true})}>Записать</button>}
+              onClick={()=>ask("rules/"+r.id+"/confirm","Записать "+(r.type==="income"?"доход":"расход")+" «"+r.name+"» на "+money(r.amount,r.currency)+" по счёту «"+r.wallet+"» за "+date(r.next_due)+"?",{due:r.next_due,confirm:true})}>Записать</button>}
             <button disabled={busy} className="ghost-button" onClick={()=>ask("rules/"+r.id+"/pause","Остановить повтор «"+r.name+"»? Прошлые операции сохранятся.")}>Остановить</button>
           </div>)}</article>
       </div>

@@ -4,12 +4,13 @@ import { Wallet, CreditCard, Banknote, Landmark, PiggyBank, Coins, Pencil, Plus,
 import { getAccessToken } from "./auth";
 import "./wallets.css";
 import NewEntry from "./NewEntry";
-import type { Category } from "./domain";
+import { currencies, type Category } from "./domain";
 
 const kinds = { cash: "Наличные", card: "Карта", savings: "Накопительный счёт", deposit: "Вклад", electronic: "Электронный кошелёк", custom: "Другой" };
 const icons = { wallet: Wallet, card: CreditCard, cash: Banknote, bank: Landmark, savings: PiggyBank, coins: Coins };
 const colors = ["#88D9BF","#8CC8FF","#FFBC86","#C3ADFF","#FF9DB2","#D7DF87"];
 type Account = { id:number; name:string; kind:keyof typeof kinds; currency:string; icon:keyof typeof icons; color:string; balance:string; archived:boolean; version:number };
+type Valuation = { currency:string; subtotal:string; complete:boolean; missing:string[]; as_of:string|null; stale:boolean; source_url:string|null };
 type Mode = "create"|"edit"|"move";
 const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
@@ -35,6 +36,8 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
   refresh:object; categories?:Category[]; onRefresh?:()=>void
 }) {
   const [items,setItems]=useState<Account[]>([]);
+  const [valuation,setValuation]=useState<Valuation>();
+  const [valuationUnavailable,setValuationUnavailable]=useState(false);
   const [archive,setArchive]=useState(false);
   const [mode,setMode]=useState<Mode>("create");
   const [editing,setEditing]=useState<Account>();
@@ -66,6 +69,15 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
       setItems(rows);
     }
     read().catch(e=>{if(live){setError(e.message);setItems([])}}).finally(()=>{if(live)setLoading(false)});
+    return ()=>{live=false};
+  },[archive,refresh,reload]);
+  useEffect(()=>{
+    let live=true;
+    setValuation(undefined);
+    setValuationUnavailable(false);
+    if(!archive)ledgerRequest("/wallets/valuation")
+      .then(data=>{if(live)setValuation(data)})
+      .catch(()=>{if(live)setValuationUnavailable(true)});
     return ()=>{live=false};
   },[archive,refresh,reload]);
   const targets=items.filter(a=>a.id!==from);
@@ -111,7 +123,14 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
           headers:{"Content-Type":"application/json","Idempotency-Key":key}})}
         onSaved={()=>{setNotice("Операция добавлена");setReload(v=>v+1);onRefresh?.()}} />}
     </div>
-    <p>Доходы и расходы можно записать на рублёвый счёт. Остатки учитывают начальную сумму, переводы и операции по счёту. Записи без счёта входят только в сводку.</p>
+    <p>Остатки учитывают начальную сумму, переводы и операции по счёту.</p>
+    {!archive && valuation && <div>
+      <strong>{valuation.complete?"Оценка остатков":"Частичная оценка"} · {moneyText(valuation.subtotal,valuation.currency)}</strong>
+      {!valuation.complete && <p>Нет курса для {valuation.missing.join(", ")}.</p>}
+      {valuation.as_of && valuation.source_url && <p><a href={valuation.source_url}>Курсы Банка России</a> · {valuation.as_of}
+        {valuation.stale && " · последний доступный курс"}</p>}
+    </div>}
+    {!archive && valuationUnavailable && <p>Общая оценка временно недоступна.</p>}
     {notice && <p role="status">{notice}</p>}
     {error && !dialog.current?.open && <p role="alert">{error} <button className="ghost-button" onClick={()=>setReload(v=>v+1)}>Обновить</button></p>}
     {loading?<p role="status">Загружаем счета…</p>:items.length?items.map(a=>{
@@ -134,7 +153,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
           <label>Название<input name="name" required maxLength={100} defaultValue={editing?.name}/></label>
           {mode==="create" && <div className="ledger-pair">
             <label>Тип<select name="kind">{Object.entries(kinds).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
-            <label>Валюта<select name="currency">{["RUB","USD","EUR","THB","TRY","AED","CNY"].map(c=><option key={c}>{c}</option>)}</select></label>
+            <label>Валюта<select name="currency">{currencies.map(c=><option key={c}>{c}</option>)}</select></label>
           </div>}
           <fieldset><legend>Значок</legend>{Object.entries(icons).map(([v,Icon],i)=><button type="button" key={v} aria-pressed={icon===v} aria-label={["Кошелёк","Карта","Купюры","Банк","Копилка","Монеты"][i]} onClick={()=>setIcon(v as keyof typeof icons)}><Icon/></button>)}</fieldset>
           <fieldset><legend>Цвет</legend>{colors.map((c,i)=><button type="button" key={c} aria-pressed={color===c} aria-label={["Мята","Голубой","Персик","Сирень","Роза","Лайм"][i]} onClick={()=>setColor(c)}><span style={{background:c}}/></button>)}</fieldset>
