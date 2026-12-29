@@ -16,7 +16,7 @@ from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verif
 from app.database import get_connection
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
-OWNER_PIN = Path("/vault/secrets/finops-owner.sha256")
+OWNER_PIN = Path(os.environ.get("OWNER_PIN_FILE", "/vault/secrets/finops-owner.sha256"))
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090")
 
 

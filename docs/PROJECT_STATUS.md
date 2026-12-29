@@ -10,6 +10,7 @@
 - **Восстановление K3s проверено 29.12.2026.** SQLite-копия прошла проверку целостности и содержала зашифрованную запись тестового Secret. Изолированный K3s прочитал исходное значение. Временная копия удалена. Далее Grafana, postgres-exporter, Owner PIN и ротируемые роли API PostgreSQL. [План](ROADMAP_DETAILS.md#вывод-kafka-vault-и-keycloak).
 - **Bot переведён с Vault.** GitOps `9530ae2`, итоговый образ опубликован в `fcfde88`. Под 1/1 без Vault Agent, Telegram polling прошёл readiness, свежий служебный токен Keycloak получен. Bot CI и Security прошли. Прежняя конфигурация Vault сохранена для отката.
 - **Grafana переведена с Vault.** GitOps `04ff5e3`, под 1/1 без Vault Agent. База Grafana здорова. Владелец подтвердил вход через Keycloak, открытие дашборда FinOps и сохранение роли администратора.
+- **postgres-exporter переведён с Vault.** GitOps `5541b53`, новая реплика готова без Vault Agent. Прямой сбор метрик подтвердил `pg_up 1`. Следующий потребитель — Owner PIN API, затем динамические роли PostgreSQL.
 - **Открытая уборка.** Удаление прежней записи Kafka UI в DNS и серверного клиента Keycloak требует доступа операторов этих систем. Vault-роль и KV Kafka убрать в ходе вывода Vault. CI темы Keycloak заблокирован Trivy на базовом образе; образ Keycloak не опубликован. После Vault перейти к Keycloak, затем вернуться к 27C Liquid Glass.
 
 ## Последняя подтверждённая поставка
