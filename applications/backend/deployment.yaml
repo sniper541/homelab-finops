@@ -36,18 +36,15 @@ spec:
           {{- end }}
         vault.hashicorp.com/agent-inject-perms-database.json: "0400"
         vault.hashicorp.com/error-on-missing-key-database.json: "true"
-        vault.hashicorp.com/agent-inject-secret-finops-owner.sha256: "finops/data/owner-approved"
-        vault.hashicorp.com/agent-inject-template-finops-owner.sha256: |
-          {{- with secret "finops/data/owner-approved" -}}
-          {{ .Data.data.PAIR_SHA256 }}
-          {{- end }}
-        vault.hashicorp.com/agent-inject-perms-finops-owner.sha256: "0400"
-        vault.hashicorp.com/error-on-missing-key-finops-owner.sha256: "true"
 
     spec:
       serviceAccountName: finops-api
       automountServiceAccountToken: false
       volumes:
+        - name: owner-pin
+          secret:
+            secretName: finops-api-owner-pin
+            defaultMode: 0440
         - name: vault-auth
           projected:
             sources:
@@ -80,11 +77,18 @@ spec:
             - name: metrics
               containerPort: 9001
 
+          volumeMounts:
+            - name: owner-pin
+              mountPath: /etc/finops/owner
+              readOnly: true
+
           envFrom:
             - configMapRef:
                 name: finops-api-config
 
           env:
+            - name: OWNER_PIN_FILE
+              value: /etc/finops/owner/finops-owner.sha256
             - name: METRICS_PORT
               value: "9001"
             - name: POSTGRES_DB
