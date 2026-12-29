@@ -114,7 +114,7 @@ async def test_runtime_permissions(client, actors, users, monkeypatch):
     with get_connection() as db:
         if not db.execute("SELECT 1 FROM pg_roles WHERE rolname='finops_runtime'").fetchone():
             pytest.skip("Optional runtime role fixture")
-        db.execute("GRANT SELECT, UPDATE ON users TO finops_runtime")
+        db.execute("GRANT SELECT ON users TO finops_runtime")
 
     @contextmanager
     def limited():

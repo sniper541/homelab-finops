@@ -74,3 +74,41 @@ def test_bot_authentication_counter_ignores_invalid_service_identity():
     with pytest.raises(HTTPException):
         auth.require_bot({"azp":auth.BOT_CLIENT_ID,"resource_access":{}})
     assert auth.BOT_API_REQUESTS._value.get()==before+1
+
+
+@pytest.mark.anyio
+async def test_profile_operations_with_restricted_runtime_grants(client, users, issue_token, monkeypatch):
+    from contextlib import contextmanager
+    from app import main
+
+    with get_connection() as db:
+        if not db.execute("SELECT 1 FROM pg_roles WHERE rolname='finops_runtime'").fetchone():
+            pytest.skip("Optional runtime role")
+        db.execute("GRANT SELECT ON users TO finops_runtime")
+        db.execute("GRANT INSERT ON user_settings TO finops_runtime")
+        db.execute("GRANT SELECT ON user_settings TO finops_runtime")
+        db.execute("GRANT USAGE ON SEQUENCE users_id_seq TO finops_runtime")
+        db.execute("SET LOCAL ROLE finops_runtime")
+        for privilege in ("DELETE", "UPDATE", "INSERT"):
+            assert not db.execute("SELECT has_table_privilege(current_user,'public.users',%s)",
+                                  (privilege,)).fetchone()[0]
+        assert not db.execute("SELECT has_column_privilege(current_user,'public.users','id','UPDATE')").fetchone()[0]
+
+    @contextmanager
+    def runtime_connection():
+        with get_connection() as db:
+            db.execute("SET LOCAL ROLE finops_runtime")
+            yield db
+
+    monkeypatch.setattr(auth, "get_connection", runtime_connection)
+    monkeypatch.setattr(main, "get_connection", runtime_connection)
+    web = {"Authorization": "Bearer " + issue_token(users[0]["sub"])}
+    assert (await client.get("/auth/me", headers=web)).status_code == 200
+    token = issue_token(azp=auth.BOT_CLIENT_ID,
+                        resource_access={auth.KEYCLOAK_AUDIENCE: {"roles": ["telegram-bot"]}})
+    bot = {"Authorization": "Bearer " + token, "X-Telegram-User-ID": "30303"}
+    first = await client.post("/bot/users/register", headers=bot, json={"first_name": "Synthetic"})
+    assert first.status_code == 200
+    replay = await client.post("/bot/users/register", headers=bot, json={})
+    assert replay.status_code == 200
+    assert replay.json()["id"] == first.json()["id"]

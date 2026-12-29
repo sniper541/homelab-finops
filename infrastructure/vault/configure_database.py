@@ -16,7 +16,22 @@ DO $$ BEGIN
 END $$;
 GRANT CONNECT ON DATABASE finops TO finops_runtime;
 GRANT USAGE ON SCHEMA public TO finops_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON users, categories, transactions, user_settings TO finops_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON categories, transactions, user_settings TO finops_runtime;
+GRANT SELECT ON users TO finops_runtime;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE public.users FROM finops_runtime;
+GRANT INSERT (telegram_id, telegram_username, first_name) ON TABLE public.users TO finops_runtime;
+GRANT UPDATE (telegram_id, telegram_username, first_name, is_active, updated_at)
+    ON TABLE public.users TO finops_runtime;
+DO $$ BEGIN
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+               AND table_name='users' AND column_name='keycloak_sub') THEN
+        GRANT UPDATE (keycloak_sub) ON TABLE public.users TO finops_runtime;
+    END IF;
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+               AND table_name='users' AND column_name='last_activity_at') THEN
+        GRANT UPDATE (last_activity_at) ON TABLE public.users TO finops_runtime;
+    END IF;
+END $$;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO finops_runtime;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 """)
