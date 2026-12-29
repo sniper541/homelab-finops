@@ -25,11 +25,11 @@ Grafana. Keep the encryption key stable alongside Grafana's PVC. Changing it
 makes stored encrypted data unreadable. The former Vault path `finops/data/grafana`
 is retained during migration for rollback.
 
-The PostgreSQL exporter reads `DATA_SOURCE_PASS_FILE` from the Vault injector.
-Its ServiceAccount is `postgres-exporter` in `monitoring`, with policy and role
-`finops-postgres-exporter` for `finops/data/postgres-exporter`. Its projected
-token has audience `vault`. Rotate the monitoring password in PostgreSQL and
-Vault together, then restart the exporter.
+The PostgreSQL exporter reads the password file from the read-only mount of
+`monitoring/finops-postgres-exporter-credentials`. Its ServiceAccount is
+`postgres-exporter` in `monitoring`. Rotate the monitoring password in
+PostgreSQL and Kubernetes together, then restart the exporter. The former
+Vault path `finops/data/postgres-exporter` is retained during migration for rollback.
 
 `configure_access.py` documents the original Vault-based operator reconciliation.
 It needs authenticated, in-memory Keycloak/Vault callables and a local PostgreSQL

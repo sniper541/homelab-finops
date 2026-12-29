@@ -34,18 +34,6 @@ spec:
     metadata:
       labels:
         app: postgres-exporter
-      annotations:
-        vault.hashicorp.com/agent-inject: "true"
-        vault.hashicorp.com/agent-pre-populate-only: "true"
-        vault.hashicorp.com/role: finops-postgres-exporter
-        vault.hashicorp.com/agent-run-as-user: "65534"
-        vault.hashicorp.com/agent-run-as-group: "65534"
-        vault.hashicorp.com/agent-service-account-token-volume-name: vault-auth
-        vault.hashicorp.com/agent-inject-secret-password: finops/data/postgres-exporter
-        vault.hashicorp.com/agent-inject-perms-password: "0400"
-        vault.hashicorp.com/error-on-missing-key-password: "true"
-        vault.hashicorp.com/agent-inject-template-password: |
-          {{- with secret "finops/data/postgres-exporter" -}}{{ .Data.data.password }}{{- end -}}
     spec:
       serviceAccountName: postgres-exporter
       automountServiceAccountToken: false
@@ -53,16 +41,14 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
+        fsGroup: 65534
         seccompProfile:
           type: RuntimeDefault
       volumes:
-        - name: vault-auth
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  audience: vault
-                  expirationSeconds: 3600
+        - name: postgres-exporter-credentials
+          secret:
+            secretName: finops-postgres-exporter-credentials
+            defaultMode: 0440
       containers:
         - name: postgres-exporter
           image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
@@ -74,7 +60,11 @@ spec:
             - name: DATA_SOURCE_USER
               value: finops_monitor
             - name: DATA_SOURCE_PASS_FILE
-              value: /vault/secrets/password
+              value: /etc/finops/credentials/password
+          volumeMounts:
+            - name: postgres-exporter-credentials
+              mountPath: /etc/finops/credentials
+              readOnly: true
           ports:
             - name: metrics
               containerPort: 9187
