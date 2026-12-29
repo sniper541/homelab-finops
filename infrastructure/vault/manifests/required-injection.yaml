@@ -21,13 +21,23 @@ spec:
         (request.namespace == 'monitoring' && object.spec.serviceAccountName in ['grafana', 'postgres-exporter']))
   validations:
     - expression: >-
-        has(object.metadata.annotations) &&
-        'vault.hashicorp.com/agent-inject-status' in object.metadata.annotations &&
-        object.metadata.annotations['vault.hashicorp.com/agent-inject-status'] == 'injected' &&
-        has(object.spec.initContainers) &&
-        object.spec.initContainers.exists(c, c.name == 'vault-agent-init') &&
-        object.spec.containers.all(c, has(c.volumeMounts) && c.volumeMounts.exists(m, m.mountPath == '/vault/secrets'))
-      message: Required Vault injection missing. Check the injector before retrying.
+        (has(object.metadata.annotations) &&
+         'vault.hashicorp.com/agent-inject-status' in object.metadata.annotations &&
+         object.metadata.annotations['vault.hashicorp.com/agent-inject-status'] == 'injected' &&
+         has(object.spec.initContainers) &&
+         object.spec.initContainers.exists(c, c.name == 'vault-agent-init') &&
+         object.spec.containers.all(c, has(c.volumeMounts) && c.volumeMounts.exists(m, m.mountPath == '/vault/secrets'))) ||
+        (request.namespace == 'finops' &&
+         object.spec.serviceAccountName == 'finops-bot' &&
+         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+         object.spec.containers.exists(c, c.name == 'finops-bot' && has(c.env) &&
+           ['TELEGRAM_PROXY_SECRET', 'KEYCLOAK_CLIENT_SECRET'].all(key,
+             c.env.filter(e, e.name == key).size() == 1 &&
+             c.env.exists(e, e.name == key && has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
+               e.valueFrom.secretKeyRef.name == 'finops-bot-credentials' &&
+               e.valueFrom.secretKeyRef.key == key &&
+               (!has(e.valueFrom.secretKeyRef.optional) || !e.valueFrom.secretKeyRef.optional)))))
+      message: Required Vault injection or approved Bot Secret references are missing.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
