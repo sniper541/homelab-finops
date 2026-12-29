@@ -104,7 +104,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
           <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
         </fieldset>
       </form>}
-      <p className="native-login-return"><a href="/">Вернуться к обычному входу</a></p>
+      <p className="native-login-return"><a href="/">Вернуться на главную</a></p>
     </section>
   </main>;
 }

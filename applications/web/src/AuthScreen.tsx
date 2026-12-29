@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, Send, Wallet } from "lucide-react";
 import { login } from "./auth";
+import { nativeLoginEnabled } from "./nativeAuth";
 
 export default function AuthScreen({ message }: { message: string }) {
   const [pending, setPending] = useState<"standard" | "telegram" | null>(null);
@@ -30,13 +31,20 @@ export default function AuthScreen({ message }: { message: string }) {
       </section>
       <section className="welcome-auth" aria-labelledby="sign-in-title" aria-busy={!!pending}>
         <h2 id="sign-in-title">Всё начинается с входа</h2>
-        <p className="welcome-auth-description">Одна учётная запись для сервисов Sniper541. Войдите на защищённой странице — и вернитесь к своим финансам.</p>
+        <p className="welcome-auth-description">Войдите, чтобы открыть личный кабинет FinOps.</p>
         {(error || message) && <p className="welcome-error" role="alert">{error || message}</p>}
-        <button type="button" className="welcome-sign-in" disabled={!!pending} onClick={() => signIn("standard")}>{pending === "standard" ? "Открываем вход…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
+        {nativeLoginEnabled
+          ? <a className="welcome-sign-in" href="/native-login">Войти<ArrowUpRight aria-hidden="true" /></a>
+          : <button type="button" className="welcome-sign-in" disabled={!!pending} onClick={() => signIn("standard")}>{pending === "standard" ? "Открываем вход…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>}
         <button type="button" className="welcome-telegram" disabled={!!pending} onClick={() => signIn("telegram")}>
           <Send aria-hidden="true" size={18} />
           {pending === "telegram" ? "Открываем Telegram…" : "Войти через Telegram"}
         </button>
+        {nativeLoginEnabled && <p className="native-login-return">
+          <button type="button" disabled={!!pending} onClick={() => signIn("standard")}>
+            {pending === "standard" ? "Открываем вход…" : "Войти через Keycloak"}
+          </button>
+        </p>}
       </section>
     </div>
     <footer className="welcome-bottom"><span>FinOps · Личный кабинет</span><span>Ваши данные — только для вас</span></footer>

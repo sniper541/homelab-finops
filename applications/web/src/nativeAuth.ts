@@ -1,6 +1,8 @@
 const base = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "");
 
-export const nativeMode = import.meta.env.VITE_NATIVE_LOGIN_PILOT === "enabled"
+export const nativeLoginEnabled = import.meta.env.VITE_NATIVE_LOGIN_PILOT === "enabled";
+
+export const nativeMode = nativeLoginEnabled
   && typeof window !== "undefined"
   && window.location.pathname === "/native-login";
 

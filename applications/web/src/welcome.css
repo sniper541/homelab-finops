@@ -46,7 +46,7 @@
 .welcome-auth h2 { margin:0 0 16px; font-size:30px; line-height:1.2; font-weight:500; letter-spacing:-.03em; }
 .welcome-auth-description { margin:0 0 32px; color:#b7c9d7; line-height:1.7; font-size:15px; }
 .welcome-sign-in,.welcome-telegram { display:flex; width:100%; min-height:52px; align-items:center; justify-content:center; gap:12px; border-radius:12px; padding:14px 18px; font:inherit; }
-.welcome-sign-in { border:0; background:#a5d9ff; color:#102637; font-weight:600; cursor:pointer; }
+.welcome-sign-in { border:0; background:#a5d9ff; color:#102637; font-weight:600; cursor:pointer; text-decoration:none; }
 .welcome-sign-in:hover:not(:disabled) { background:#b7e3ff; }
 .welcome-sign-in:focus-visible,.welcome-telegram:focus-visible { outline:2px solid #edf4fb; outline-offset:4px; }
 .welcome-sign-in:disabled,.welcome-telegram:disabled { cursor:wait; opacity:.75; }
@@ -106,7 +106,13 @@
   text-align: center;
   font-size: 13px;
 }
-.native-login-return a {
+.native-login-return a, .native-login-return button {
   color: #a5d9ff;
   text-decoration: underline;
+}
+.native-login-return button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
 }
