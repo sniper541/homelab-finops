@@ -12,7 +12,7 @@ from fastapi.routing import APIRoute
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.auth import bot_telegram_id, verify_access_token
+from app.auth import bot_telegram_id, verify_browser_access
 from app.database import get_connection
 
 
@@ -71,15 +71,23 @@ class Actor:
         return row[0]
 
 
-def web(payload=Depends(verify_access_token)):
+def web(payload=Depends(verify_browser_access)):
     auth_time = payload.get("auth_time")
     sid = payload.get("sid")
     if (payload.get("azp") != "finops-web" or type(auth_time) is not int
             or not 0 <= time.time() - auth_time <= 300 or not isinstance(sid, str)
             or not sid or not sid.isascii() or len(sid) > 256):
         raise HTTPException(403, "Fresh Web session required")
-    sub = str(UUID(payload["sub"]))
-    if sub != payload["sub"]:
+    subject = payload.get("sub")
+    if "native_user_id" in payload:
+        with get_connection() as db:
+            row = db.execute("SELECT keycloak_sub FROM users WHERE id=%s AND is_active",
+                             (payload["native_user_id"],)).fetchone()
+        if not row or not row[0]:
+            raise HTTPException(403, "Linked profile required")
+        subject = str(row[0])
+    sub = str(UUID(subject))
+    if sub != subject:
         raise HTTPException(403, "Invalid Web subject")
     return Actor("web", sub, digest(sub + ":" + sid))
 

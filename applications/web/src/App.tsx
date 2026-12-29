@@ -206,7 +206,7 @@ function Dashboard({
                 <span>Защита аккаунта</span>
                 <strong>
                   <Check aria-hidden="true" />
-                  Единый вход
+                  {nativeMode ? "Вход FinOps" : "Единый вход"}
                 </strong>
               </div>
             </div>

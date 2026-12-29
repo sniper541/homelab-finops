@@ -128,3 +128,15 @@ async def test_runtime_permissions(client, actors, users, monkeypatch):
     first = (await client.post("/bot/link/start", headers=owner)).json()
     second = (await client.post("/link/accept", headers=web(), json=first)).json()
     assert (await client.post("/bot/link/confirm", headers=owner, json=second)).status_code == 200
+
+
+async def test_native_web_uses_bound_subject(actors, users):
+    from app.link import web
+    from fastapi import HTTPException
+
+    claims = dict(azp="finops-web", sid="local", auth_time=int(time.time()),
+                  native_user_id=users[1]["id"], sub=str(uuid.uuid4()))
+    assert web(claims).identity == str(users[1]["sub"])
+    with pytest.raises(HTTPException) as denied:
+        web(dict(claims, native_user_id=users[0]["id"]))
+    assert denied.value.status_code == 403

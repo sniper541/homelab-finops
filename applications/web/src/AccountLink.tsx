@@ -1,3 +1,4 @@
+import { bearerHeader, browserCredentials, nativeMode } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken, keycloak } from "./auth";
 import "./personal.css";
@@ -11,8 +12,8 @@ export async function exchange(action: Action, input: string, signal: AbortSigna
   if (withCode && !valid.test(input)) throw new Error("Проверьте код из личного чата с ботом.");
   const token = await getAccessToken();
   const response = await fetch(api + "/link/" + action, {
-    method:"POST", cache:"no-store", credentials:"omit", redirect:"error", signal,
-    headers:{"Content-Type":"application/json", Authorization:"Bearer " + token},
+    method:"POST", cache:"no-store", credentials:browserCredentials(), redirect:"error", signal,
+    headers:{"Content-Type":"application/json", ...bearerHeader(token)},
     body: JSON.stringify(withCode ? {code:input} : {})
   });
   if (response.status === 403 || response.status === 401)
@@ -50,7 +51,7 @@ export default function AccountLink({owner}: {owner:boolean}) {
     setError("");
     try {
       const next = await exchange(action,input.trim(),controller.signal);
-      if (controller.signal.aborted || !keycloak.authenticated) return;
+      if (controller.signal.aborted || (!nativeMode && !keycloak.authenticated)) return;
       setCode(next);
       setInput("");
       if (action === "confirm") window.location.reload();

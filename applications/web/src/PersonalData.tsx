@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserCredentials, nativeMode } from "./nativeAuth";
 import AccountLink from "./AccountLink";
 import { useEffect, useRef, useState } from "react";
 import { Download, Fingerprint } from "lucide-react";
@@ -55,14 +55,14 @@ export default function PersonalData() {
       const response = await personalRequest(action === "profile" ? "/auth/me" : "/me/ledger.json", controller.signal);
       if (action === "profile") {
         const profile = await response.json();
-        if (!controller.signal.aborted && keycloak.authenticated && !document.hidden)
+        if (!controller.signal.aborted && (nativeMode || keycloak.authenticated) && !document.hidden)
           {
             setIdentity(linkMessage(profile.telegram_id));
             setUnlinked(profile.telegram_id === null);
           }
       } else {
         const file = await response.blob();
-        if (controller.signal.aborted || !keycloak.authenticated) return;
+        if (controller.signal.aborted || (!nativeMode && !keycloak.authenticated)) return;
         const link = document.createElement("a");
         link.href = URL.createObjectURL(file);
         link.download = "finops-" + new Date().toISOString().slice(0,10) + ".json";
