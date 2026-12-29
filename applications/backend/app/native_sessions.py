@@ -1,0 +1,63 @@
+"""Persistence for opaque FinOps sessions. Callers establish identity first."""
+
+import re
+from datetime import timedelta
+from hashlib import sha256
+from secrets import token_urlsafe
+
+from psycopg import Connection
+
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def issue_session(conn: Connection, user_id: int, lifetime: timedelta) -> str | None:
+    """Issue a session for an active profile with a verified native credential."""
+    if lifetime <= timedelta(0):
+        raise ValueError("Session lifetime must be positive")
+
+    token = token_urlsafe(32)
+    result = conn.execute(
+        """
+        INSERT INTO public.native_auth_sessions (token_digest, user_id, expires_at)
+        SELECT %s, u.id, statement_timestamp() + %s
+        FROM public.users AS u
+        JOIN public.native_auth_credentials AS c ON c.user_id = u.id
+        WHERE u.id = %s AND u.is_active AND c.email_verified_at IS NOT NULL
+        """,
+        (sha256(token.encode("ascii")).digest(), lifetime, user_id),
+    )
+    return token if result.rowcount == 1 else None
+
+
+def session_user_id(conn: Connection, token: str) -> int | None:
+    """Resolve a live session to the existing FinOps user ID."""
+    if not _TOKEN_PATTERN.fullmatch(token):
+        return None
+
+    row = conn.execute(
+        """
+        SELECT u.id
+        FROM public.native_auth_sessions AS s
+        JOIN public.users AS u ON u.id = s.user_id AND u.is_active
+        JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
+        WHERE s.token_digest = %s AND s.revoked_at IS NULL
+          AND s.expires_at > statement_timestamp() AND c.email_verified_at IS NOT NULL
+        """,
+        (sha256(token.encode("ascii")).digest(),),
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
+def revoke_session(conn: Connection, token: str) -> bool:
+    """Revoke one session. Revoking again has no effect."""
+    if not _TOKEN_PATTERN.fullmatch(token):
+        return False
+
+    result = conn.execute(
+        """
+        UPDATE public.native_auth_sessions SET revoked_at = statement_timestamp()
+        WHERE token_digest = %s AND revoked_at IS NULL
+        """,
+        (sha256(token.encode("ascii")).digest(),),
+    )
+    return result.rowcount == 1
