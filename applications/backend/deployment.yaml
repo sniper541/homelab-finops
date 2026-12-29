@@ -75,6 +75,24 @@ spec:
                 name: finops-api-config
 
           env:
+            - name: FINOPS_TOTP_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: finops-native-auth
+                  key: FINOPS_TOTP_KEYS
+                  optional: true
+            - name: FINOPS_NATIVE_ENROLLMENT
+              valueFrom:
+                secretKeyRef:
+                  name: finops-native-auth
+                  key: FINOPS_NATIVE_ENROLLMENT
+                  optional: true
+            - name: FINOPS_NATIVE_LOGIN
+              valueFrom:
+                secretKeyRef:
+                  name: finops-native-auth
+                  key: FINOPS_NATIVE_LOGIN
+                  optional: true
             - name: OWNER_PIN_FILE
               value: /etc/finops/owner/finops-owner.sha256
             - name: METRICS_PORT
