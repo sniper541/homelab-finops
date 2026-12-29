@@ -46,6 +46,19 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         await self.app.shutdown()
         await self.worker.shutdown()
 
+    async def test_reminder_timeout_does_not_send_again(self):
+        claim = {"claim_id": "test-claim", "telegram_id": 123}
+        claim_api = AsyncMock(side_effect=[[claim], []])
+        offset = len(self.calls)
+        self.responses["sendMessage"] = httpx.ReadTimeout("missing receipt")
+        with patch.object(main, "api_request", claim_api):
+            await main.deliver_subscription_reminders(self.app.bot)
+            await main.deliver_subscription_reminders(self.app.bot)
+
+        self.assertEqual([call.url.path for call in self.calls[offset:]], ["/sendMessage"])
+        self.assertEqual([call.args for call in claim_api.await_args_list],
+                         [("POST", "/plans/reminders/claim")] * 2)
+
     async def test_sdk(self):
         b=self.app.bot
         await b.get_updates(timeout=45)

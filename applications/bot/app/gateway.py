@@ -1,5 +1,6 @@
 """Telegram method gateway. Never accept a destination from an update."""
 import asyncio
+from contextlib import suppress
 import json
 import os
 import random
@@ -109,7 +110,7 @@ def delay_for(exc, failures):
     return min(180, 2 ** min(failures, 8)) * random.uniform(0.8, 1.2)
 
 
-async def poll(app, stop):
+async def poll(app, stop, ready=None):
     offset = None
     initialized = False
     failures = 0
@@ -122,6 +123,8 @@ async def poll(app, stop):
                 if (await app.bot.get_webhook_info()).url:
                     raise Conflict("Webhook active")
                 initialized = True
+                if ready is not None:
+                    ready.set()
                 print("Worker identity verified, polling started", flush=True)
             updates = await app.bot.get_updates(
                 offset=offset, timeout=POLL, read_timeout=65, limit=20,
@@ -150,7 +153,7 @@ async def poll(app, stop):
                 pass
 
 
-async def serve(build):
+async def serve(build, background=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -158,9 +161,15 @@ async def serve(build):
     worker = Worker(os.environ["TELEGRAM_API_URL"], os.environ["TELEGRAM_PROXY_SECRET"])
     app = build(worker)
     HEARTBEAT.unlink(missing_ok=True)
+    ready = asyncio.Event()
+    task = asyncio.create_task(background(app.bot, ready)) if background else None
     try:
-        await poll(app, stop)
+        await poll(app, stop, ready)
     finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         HEARTBEAT.unlink(missing_ok=True)
         await app.shutdown()
         await worker.shutdown()

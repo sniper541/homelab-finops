@@ -83,9 +83,11 @@ def main_menu():
     )
 
 
-async def api_request(method: str, path: str, *, telegram_id: int, update_id=None, **kwargs):
+async def api_request(method: str, path: str, *, telegram_id: int | None = None, update_id=None, **kwargs):
     token = await access_token()
-    headers = {"Authorization": f"Bearer {token}", "X-Telegram-User-ID": str(telegram_id)}
+    headers = {"Authorization": f"Bearer {token}"}
+    if telegram_id is not None:
+        headers["X-Telegram-User-ID"] = str(telegram_id)
     if update_id is not None:
         headers["Idempotency-Key"] = str(uuid5(NAMESPACE_URL, f"telegram:{BOT_ID}:{update_id}"))
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
@@ -96,7 +98,7 @@ async def api_request(method: str, path: str, *, telegram_id: int, update_id=Non
             **kwargs,
         )
         response.raise_for_status()
-        return response.json()
+        return None if response.status_code == 204 else response.json()
 
 
 async def get_or_create_user(telegram_user):
@@ -589,16 +591,62 @@ async def reminders(update, context):
         lines = [f"Напоминания · {len(rows)}", *rows[offset:offset+6]]
         if not rows:
             lines.append("Нет наступивших платежей или предупреждений о лимитах.")
-        lines.append("Списаний не было. Подтверждение в приложении.")
+        lines.append("Для записи платежа выберите «Записать».")
         nav = [InlineKeyboardButton(label,callback_data=f"reminders:{pos}")
                for label,pos in (("←",offset-6),("→",offset+6)) if 0<=pos<len(rows)]
-        buttons = [nav] if nav else []
+        due_rules = [rule for rule in result["rules"] if rule["due"]]
+        buttons = [[InlineKeyboardButton(f"Записать · {rule['name'][:24]} · {rule['amount']} {rule.get('currency', 'RUB')}",
+                   callback_data=f"subpay:{rule['id']}:{rule['next_due']}:{rule['version']}")]
+                   for rule in due_rules[offset:offset+6] if rule["available"] and "version" in rule]
+        if nav:
+            buttons.append(nav)
         buttons.append([InlineKeyboardButton("Открыть FinOps",url="https://app.sniper541.com/"),
                         InlineKeyboardButton("Планы",callback_data="plans")])
         await update.effective_message.reply_text("\n\n".join(lines),protect_content=True,
             disable_web_page_preview=True,reply_markup=InlineKeyboardMarkup(buttons))
     except (httpx.HTTPError,RuntimeError,KeyError,ValueError):
         await update.effective_message.reply_text("Повторите /reminders позже.")
+
+
+async def confirm_subscription(update, context):
+    query = update.callback_query
+    await acknowledge(query)
+    _, rule_id, due, version = query.data.split(":")
+    try:
+        await api_request("POST", f"/plans/rules/{rule_id}/confirm", telegram_id=update.effective_user.id,
+                          update_id=update.update_id, json=dict(confirm=True, due=due, version=int(version)))
+        text = "Платёж записан."
+    except (httpx.HTTPError, RuntimeError):
+        text = "Проверьте запись и дату в /reminders."
+    await update.effective_message.reply_text(text, protect_content=True)
+
+
+async def deliver_subscription_reminders(bot):
+    # The API commits each claim before returning it. Missing acknowledgements
+    # are ambiguous and leave the claim in place across restarts.
+    for claim in await api_request("POST", "/plans/reminders/claim"):
+        try:
+            await bot.send_message(
+                chat_id=claim["telegram_id"], text="Подписка FinOps · проверьте дату платежа в /reminders.",
+                protect_content=True,
+            )
+        except TelegramError as exc:
+            print("Subscription reminder send", type(exc).__name__, flush=True)
+            continue
+        try:
+            await api_request("POST", f"/plans/reminders/{claim['claim_id']}/sent")
+        except (httpx.HTTPError, RuntimeError) as exc:
+            print("Subscription reminder receipt", type(exc).__name__, flush=True)
+
+
+async def reminder_loop(bot, ready):
+    await ready.wait()
+    while True:
+        try:
+            await deliver_subscription_reminders(bot)
+        except (httpx.HTTPError, RuntimeError, ValueError, KeyError) as exc:
+            print("Subscription reminder claim", type(exc).__name__, flush=True)
+        await asyncio.sleep(60)
 
 
 async def plans(update, context):
@@ -896,6 +944,7 @@ def build(worker):
     application.add_handler(CallbackQueryHandler(stale, pattern="^(init:|setup_(cash|defaults)$)"))
     application.add_handler(CommandHandler("reminders", reminders))
     application.add_handler(CallbackQueryHandler(reminders, pattern=r"^reminders:[0-9]{1,8}$"))
+    application.add_handler(CallbackQueryHandler(confirm_subscription, pattern=r"^subpay:[0-9]{1,19}:[0-9]{4}-[0-9]{2}-[0-9]{2}:[0-9]{1,19}$"))
     application.add_handler(CommandHandler("plans", plans))
     application.add_handler(CallbackQueryHandler(plans, pattern="^plans$"))
     application.add_handler(CallbackQueryHandler(stale, pattern="^(save|discard|wallet|category|page):"))
@@ -924,7 +973,7 @@ def build(worker):
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     try:
-        asyncio.run(serve(build))
+        asyncio.run(serve(build, reminder_loop))
     except Exception as exc:
         print("Startup failed", type(exc).__name__, flush=True)
         raise SystemExit(1) from None

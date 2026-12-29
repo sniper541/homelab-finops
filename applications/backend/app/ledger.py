@@ -61,10 +61,11 @@ def scoped(db, uid):
     return db.cursor(row_factory=dict_row)
 
 
-def once(cur, uid, action, key, payload, create):
+def once(cur, uid, action, key, payload, create, *, legacy_defaults=None):
     # Serialize retries even before the first receipt exists.
     # Preserve receipt bytes produced before these optional fields were added.
     exclude = {name for name in ("tags", "exchange_rate", "use_reference_rate", "currency") if getattr(payload, name, None) is None}
+    exclude.update(name for name, value in (legacy_defaults or {}).items() if getattr(payload, name) == value)
     digest = sha256(payload.model_dump_json(exclude=exclude).encode()).digest()
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (f"{uid}/{action}/{key}",))
