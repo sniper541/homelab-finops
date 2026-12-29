@@ -306,6 +306,30 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert "к подтверждению" in replies[-1] and "2024-01-31" in replies[-1]
         assert await balances()==original_balances
 
+        usd_wallet = await client.post("/wallets", headers={**owner, "Idempotency-Key": str(uuid.uuid4())},
+                                       json=dict(kind="card", name="Dollar card", currency="USD"))
+        assert usd_wallet.status_code == 200
+        usd_id = usd_wallet.json()["id"]
+        rub_id = second_wallet.json()["id"]
+        await dispatch(520, "/transfer")
+        await dispatch(521, "2,05")
+        await dispatch(522, next(b for b in buttons if b.startswith("wallet:") and b.endswith(f":{rub_id}")), True)
+        await dispatch(523, next(b for b in buttons if b.startswith("wallet:") and b.endswith(f":{usd_id}")), True)
+        assert "USD за 1 RUB" in replies[-1]
+        await dispatch(524, "/resume")
+        assert "USD за 1 RUB" in replies[-1]
+        await dispatch(525, "0,05")
+        save_fx = next(b for b in buttons if b.startswith("save:"))
+        await dispatch(526, save_fx, True)
+        assert "Перевод учтён" in replies[-1]
+        await dispatch(527, save_fx, True)
+        wallets = {w["id"]: w for w in (await client.get("/wallets", headers=owner)).json()}
+        assert wallets[rub_id]["balance"] == "0.0500"
+        assert wallets[usd_id]["balance"] == "0.1000"
+        exported = (await client.get("/me/ledger.json", headers=owner)).json()
+        fx, = (t for t in exported["transfers"] if t["to_currency"] == "USD")
+        assert fx["amount"] == "2.0500" and fx["to_amount"] == "0.1000" and fx["rate_manual"]
+
         # A separate synthetic Telegram-only account, never the existing owner.
         import time
         from app.database import get_connection
