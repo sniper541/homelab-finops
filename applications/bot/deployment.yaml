@@ -65,7 +65,7 @@ spec:
               mountPath: /run/finops
           env:
             - name: FINOPS_BOT_KUBERNETES_AUTH
-              value: "disabled"
+              value: "enabled"
             - name: TELEGRAM_PROXY_SECRET
               valueFrom:
                 secretKeyRef:
