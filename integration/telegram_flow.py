@@ -6,6 +6,7 @@ from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from app import bot_identity
 from app.main import app
 from telegram import Update
 
@@ -15,12 +16,32 @@ import main as bot
 
 
 @pytest.mark.anyio
-async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
+@pytest.mark.parametrize("kubernetes", [False, True])
+async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes):
     # Model normal pacing separately from the burst test.
     import itertools
     import throttle
     monkeypatch.setattr(throttle, "monotonic", itertools.count(1000).__next__)
-    service = issue_token(azp="finops-bot", resource_access={"finops-api":{"roles":["telegram-bot"]}})
+    if kubernetes:
+        monkeypatch.setenv("FINOPS_BOT_KUBERNETES_AUTH", "enabled")
+
+        def review(token):
+            assert token == "synthetic-pod-token"
+            return {
+                "authenticated": True,
+                "audiences": ["finops-bot-api"],
+                "user": {
+                    "username": "system:serviceaccount:finops:finops-bot",
+                    "extra": {"authentication.kubernetes.io/pod-uid": ["test-pod"]},
+                },
+            }
+
+        monkeypatch.setattr(bot_identity, "_review", review)
+        service = "Kubernetes synthetic-pod-token"
+    else:
+        service = "Bearer " + issue_token(
+            azp="finops-bot", resource_access={"finops-api": {"roles": ["telegram-bot"]}}
+        )
     owner, other = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     replies = []
     buttons = []
@@ -47,7 +68,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
     worker = gateway.Worker(gateway.ORIGIN, "a"*64, httpx.MockTransport(serve))
     application = bot.build(worker)
     await application.initialize()
-    monkeypatch.setattr(bot, "access_token", AsyncMock(return_value=service))
+    monkeypatch.setattr(bot, "authorization", AsyncMock(return_value=service))
     original = httpx.AsyncClient
     monkeypatch.setattr(bot, "API_URL", "https://test.invalid")
     monkeypatch.setattr(bot.httpx, "AsyncClient", lambda **kw:original(transport=httpx.ASGITransport(app=app),**kw))
@@ -264,7 +285,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch):
         assert await balances()==["8.1200","2.1000"]
         await dispatch(306,"/history 01.01.2000 01.01.2001")
         assert "Нет операций" in replies[-1]
-        others = {"Authorization":"Bearer "+service,"X-Telegram-User-ID":"20202"}
+        others = {"Authorization":service,"X-Telegram-User-ID":"20202"}
         assert (await client.post("/bot/transactions/search",headers=others,
             json={"wallet_id":rows[0]["wallet_id"]})).json()==[]
         assert (await client.post("/bot/transactions/"+str(rows[0]["id"])+"/trash?version=1",
