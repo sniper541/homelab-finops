@@ -28,6 +28,20 @@ spec:
          object.spec.initContainers.exists(c, c.name == 'vault-agent-init') &&
          object.spec.containers.all(c, has(c.volumeMounts) && c.volumeMounts.exists(m, m.mountPath == '/vault/secrets'))) ||
         (request.namespace == 'finops' &&
+         object.spec.serviceAccountName == 'finops-api' &&
+         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+         has(object.spec.volumes) && object.spec.volumes.exists(v,
+           v.name == 'postgres-credentials' && has(v.secret) &&
+           v.secret.secretName == 'finops-api-postgres-credentials' &&
+           (!has(v.secret.optional) || !v.secret.optional)) &&
+         object.spec.containers.exists(c, c.name == 'finops-api' && has(c.volumeMounts) && has(c.env) &&
+           c.volumeMounts.exists(m, m.name == 'postgres-credentials' &&
+             m.mountPath == '/etc/finops/postgres' && has(m.readOnly) && m.readOnly && !has(m.subPath) &&
+             !has(m.subPathExpr)) &&
+           c.env.filter(e, e.name == 'POSTGRES_CREDENTIALS_FILE').size() == 1 &&
+           c.env.exists(e, e.name == 'POSTGRES_CREDENTIALS_FILE' && has(e.value) &&
+             e.value == '/etc/finops/postgres/database.json'))) ||
+        (request.namespace == 'finops' &&
          object.spec.serviceAccountName == 'finops-bot' &&
          has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
          object.spec.containers.exists(c, c.name == 'finops-bot' && has(c.env) &&
