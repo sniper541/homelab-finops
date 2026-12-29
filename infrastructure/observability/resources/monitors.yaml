@@ -34,40 +34,6 @@ spec:
       interval: 30s
 ---
 apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: kafka-broker
-  namespace: monitoring
-  labels:
-    release: monitoring
-spec:
-  namespaceSelector:
-    matchNames: [kafka]
-  selector:
-    matchLabels:
-      strimzi.io/name: finops-kafka-kafka
-  podMetricsEndpoints:
-    - port: tcp-prometheus
-      interval: 30s
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: kafka-exporter
-  namespace: monitoring
-  labels:
-    release: monitoring
-spec:
-  namespaceSelector:
-    matchNames: [kafka]
-  selector:
-    matchLabels:
-      strimzi.io/name: finops-kafka-kafka-exporter
-  podMetricsEndpoints:
-    - port: tcp-prometheus
-      interval: 30s
----
-apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
   name: postgres-exporter

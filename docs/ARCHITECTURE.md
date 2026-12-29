@@ -8,7 +8,6 @@ flowchart LR
  Bot --> Proxy --> Telegram
  API --> PostgreSQL
  Keycloak --> PostgreSQL
- API --> Kafka --> Consumer --> PostgreSQL
  Injector --> Vault --> PostgreSQL
  Actions --> GHCR
  Actions --> Git --> ArgoCD --> K3s

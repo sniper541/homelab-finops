@@ -13,6 +13,5 @@ configMapGenerator:
       - dashboards/finops-application.json
       - dashboards/edge-web.json
       - dashboards/postgresql.json
-      - dashboards/kafka.json
 generatorOptions:
   disableNameSuffixHash: true

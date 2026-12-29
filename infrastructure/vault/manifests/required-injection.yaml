@@ -17,8 +17,7 @@ spec:
     - name: finops-clients-only
       expression: >-
         has(object.spec.serviceAccountName) &&
-        ((request.namespace == 'finops' && object.spec.serviceAccountName in ['finops-api', 'finops-bot', 'kafka-consumer']) ||
-        (request.namespace == 'kafka' && object.spec.serviceAccountName == 'kafka-ui') ||
+        ((request.namespace == 'finops' && object.spec.serviceAccountName in ['finops-api', 'finops-bot']) ||
         (request.namespace == 'monitoring' && object.spec.serviceAccountName in ['grafana', 'postgres-exporter']))
   validations:
     - expression: >-
@@ -42,4 +41,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: In
-          values: [finops, kafka, monitoring]
+          values: [finops, monitoring]

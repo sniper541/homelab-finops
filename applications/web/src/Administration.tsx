@@ -32,7 +32,6 @@ function InfrastructureLinks(){
     {label:"Argo CD",href:"https://argocd.sniper541.com/"},
     {label:"Vault",href:"https://vault.sniper541.com/ui/"},
     {label:"Keycloak",href:"https://auth.sniper541.com/realms/finops/account/"},
-    {label:"Kafka UI",href:"https://kafka.sniper541.com/"},
   ];
   return <section aria-label="Инфраструктурные сервисы">
     <h3>Инфраструктурные сервисы</h3>

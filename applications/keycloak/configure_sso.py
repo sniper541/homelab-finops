@@ -16,7 +16,6 @@ def configure(kc):
     kc("PUT", "finops", {"browserSecurityHeaders": headers})
     for name, origin, callback in [
         ("finops-web", "https://app.sniper541.com", "/"),
-        ("kafka-ui", "https://kafka.sniper541.com", "/login/oauth2/code/keycloak"),
         ("vault", "https://vault.sniper541.com", "/ui/vault/auth/oidc/oidc/callback"),
     ]:
         clients = kc("GET", "finops/clients?clientId=" + name)

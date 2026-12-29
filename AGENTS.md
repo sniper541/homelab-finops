@@ -35,11 +35,11 @@
 ## Карта проекта
 
 - `applications/web` — React, TypeScript, Vite, Nginx. Вход через Keycloak, запросы к API с Bearer. `applications/nginx` — отдельный сервис.
-- `applications/backend` — FastAPI/Uvicorn, пользователи, категории, операции и отчёты. JWT RS256, issuer, audience, sub. PostgreSQL 16, Alembic, Kafka producer. Бот имеет отдельную границу авторизации.
-- `applications/bot` — Telegram, service account Keycloak и Cloudflare Worker. `applications/kafka-consumer` — группа finops-analytics, topic transactions, дедупликация по event_id в PostgreSQL перед commit offset.
+- `applications/backend` — FastAPI/Uvicorn, пользователи, категории, операции и отчёты. JWT RS256, issuer, audience, sub. PostgreSQL 16, Alembic. Бот имеет отдельную границу авторизации.
+- `applications/bot` — Telegram, service account Keycloak и Cloudflare Worker.
 - `applications/keycloak` — тема, скрипты realm, smoke tests. Проверь SECURITY-STATUS.md и фактический образ перед сборкой. См. также SSO-AUDIT.md, docs/ и DESIGN.md.
-- `infrastructure/` — argocd, cert-manager, postgres, keycloak, kafka (Strimzi), kafka-ui (Kafbat), kafka-consumer, vault и observability. Traefik принимает Ingress. Vault Raft и PostgreSQL зависят от локального диска.
-- `infrastructure/observability` — Helm values, Kustomize, мониторы, алерты, шесть дашбордов. Обязательно прочитай README.md и VALIDATION.md. Меняй генератор build_dashboards.py и проверяй diff JSON. Не запускай configure_*.py, snapshot.py и rotate_audit.py как безобидные проверки. Для проверки метаданных активного аудита разрешён только rotate_audit.py --check.
+- `infrastructure/` — argocd, cert-manager, postgres, keycloak, vault и observability. Traefik принимает Ingress. Vault Raft и PostgreSQL зависят от локального диска.
+- `infrastructure/observability` — Helm values, Kustomize, мониторы, алерты, пять дашбордов. Обязательно прочитай README.md и VALIDATION.md. Меняй генератор build_dashboards.py и проверяй diff JSON. Не запускай configure_*.py, snapshot.py и rotate_audit.py как безобидные проверки. Для проверки метаданных активного аудита разрешён только rotate_audit.py --check.
 
 ## Изменения и поставка
 
@@ -52,14 +52,13 @@
 - Backend из applications/backend с зависимостями CI и тестовой БД — `pytest -v`. Проверяй auth, tenant isolation, metrics и замену credentials.
 - Bot из applications/bot — `python -m compileall -q app` и `python -m unittest discover -s tests -v`.
 - Web из applications/web — `npm ci`, `npm test`, `npm run build`.
-- Consumer из корня — `python -m py_compile applications/kafka-consumer/consumer.py`. Этого недостаточно для проверки повторов. В тестовом окружении проверь дубликат, сбой БД и повтор чтения той же партиции.
 - Keycloak — тесты applications/keycloak/tests, сборка и изолированный smoke по keycloak-ci.yaml. Сверяй блокирующие проверки в security.yaml, включая Gitleaks и Trivy.
 
 ## Диагностика
 
 Используй утверждённый kubeconfig владельца явно через `kubectl --kubeconfig="$HOME/.kube/config"`. Проверь контекст и время UTC. Начни с uptime, free, df -h, df -i, vmstat, iostat -xz, pidstat, /proc/pressure, failed units и фильтрованных событий ядра. Затем nodes, top, pods, workloads, события, EndpointSlice с ready=true, PVC, Ingress, Certificate и applications во всех namespace. Сопоставь Git revision и состояние Synced/Healthy.
 
-При 503 сравни /health/live и /health/ready обеих реплик, наличие vault-agent-init, статуса injected и mounts без чтения файлов. Проверь seal, injector, DNS и права роли. Не запускай массовый рестарт. Для PostgreSQL используй read-only транзакции и системные каталоги. Для Kafka сверяй offset отдельно по партициям, -1 означает отсутствие commit в наблюдавшихся пустых партициях. Для Prometheus запускай `python3 infrastructure/observability/check_dashboards.py "$PROMETHEUS_URL"` с внутренним URL. Проверяй также готовность сервиса, реальные страницы, доступность данных и доставку уведомлений.
+При 503 сравни /health/live и /health/ready обеих реплик, наличие vault-agent-init, статуса injected и mounts без чтения файлов. Проверь seal, injector, DNS и права роли. Не запускай массовый рестарт. Для PostgreSQL используй read-only транзакции и системные каталоги. Для Prometheus запускай `python3 infrastructure/observability/check_dashboards.py "$PROMETHEUS_URL"` с внутренним URL. Проверяй также готовность сервиса, реальные страницы, доступность данных и доставку уведомлений.
 
 ## Документация и завершение этапа
 

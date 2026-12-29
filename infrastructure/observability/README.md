@@ -51,11 +51,9 @@ Health probes are excluded. One uvicorn process runs per pod; a future
 multi-worker configuration must use Prometheus multiprocess collectors.
 
 Traefik's existing Prometheus endpoint covers edge traffic, so no additional
-Nginx exporter is installed. Strimzi supplies JMX metrics and Kafka exporter.
-The Kafka Argo application intentionally has automatic pruning disabled to
-protect the existing Kafka CR, node pool, users, topics and storage.
+Nginx exporter is installed.
 
-Six dashboards are provisioned in **FinOps Platform**. Platform Overview is home.
+Five dashboards are provisioned in **FinOps Platform**. Platform Overview is home.
 Edit `build_dashboards.py`, regenerate JSON, and commit both:
 
 ```sh
@@ -65,15 +63,13 @@ python3 infrastructure/observability/check_dashboards.py http://PROMETHEUS:9090
 
 The checker executes every PromQL expression against a real Prometheus and
 fails on invalid queries or missing infrastructure data. It separately reports
-idle HTTP metrics and partitions with no committed consumer offset. An idle
+idle HTTP metrics. An idle
 latency histogram has no quantile; it must not be presented as zero latency.
 Transaction panels count HTTP submission outcomes, not downstream settlement.
-Kafka offset `-1` means no committed offset. Kafka remains a single broker,
-replication factor 1, with no high availability.
 
 The default kube-prometheus-stack rules cover node CPU, filesystem capacity,
 CrashLoop and deployment availability. `resources/alerts.yaml` adds API,
-PostgreSQL, Kafka, workload scrape and memory-pressure rules. API latency and
+PostgreSQL, workload scrape and memory-pressure rules. API latency and
 error alerts require meaningful request volume. Notification delivery is not
 configured; Alertmanager can receive a real notification route in a later stage.
 

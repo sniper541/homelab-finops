@@ -99,7 +99,7 @@ def chart(title, unit, *queries, width=12, **kwargs):
 
 def main():
     (ROOT / 'dashboards').mkdir(exist_ok=True)
-    dashboard('platform-overview', '01 Обзор платформы', 'Один сервер: доступность сервисов, запас ресурсов и поток запросов. Kafka с одной копией данных не обеспечивает отказоустойчивость.', [
+    dashboard('platform-overview', '01 Обзор платформы', 'Один сервер: доступность сервисов, запас ресурсов и поток запросов.', [
         stat('Сервер доступен', 'min(kube_node_status_condition{condition="Ready",status="true"})', health=True),
         stat('CPU · загрузка', CPU, 'percent', thresholds=(80, 90)),
         stat('RAM · занято', RAM, 'percent', thresholds=(80, 90)),
@@ -107,7 +107,6 @@ def main():
         stat('Работающие Pod', 'sum(kube_pod_status_phase{phase="Running"})'),
         stat('Перезапуски за час', 'sum(increase(kube_pod_container_status_restarts_total[1h]))', thresholds=(1, 5)),
         stat('API · все экземпляры', f'min({UP})', health=True),
-        stat('Kafka доступна', 'min(up{job="monitoring/kafka-broker"})', health=True),
         stat('PostgreSQL', 'min(pg_up)', health=True),
         stat('Pod не готовы', 'sum(kube_pod_status_ready{condition="false"} * on(namespace,pod,uid) (kube_pod_status_phase{phase=~"Pending|Running|Unknown"} == 1))', thresholds=(1, 3)),
         stat('Активные проблемы', 'count(ALERTS{alertstate="firing",severity=~"warning|critical"}) or vector(0)', thresholds=(1, 3)),
@@ -115,7 +114,6 @@ def main():
         chart('API · запросы и ошибки', 'reqps', (HTTP_RATE, 'Все запросы'), (f'sum(rate({API}{{status=~"5.."}}[$__rate_interval])) or {ZERO}', '5xx')),
         chart('API · время ответа p95', 's', (P95, 'p95'), description='p95: 95% запросов выполнились быстрее этого времени. Меньше — лучше. Если запросов нет, задержка не вычисляется.'),
         chart('Кто использует RAM · топ-6', 'bytes', ('topk(6, sum by(namespace,container) (container_memory_working_set_bytes{container!="",container!="POD",pod!=""}))', '{{namespace}} / {{container}}')),
-        chart('Kafka · отставание обработки', 'short', ('kafka_consumergroup_lag{topic="transactions",consumergroup="finops-analytics"} >= 0', 'Партиция {{partition}}'), description='Число ещё не обработанных сообщений в партициях с сохранённой позицией. Подробности и пустые партиции — на дашборде Kafka.'),
         chart('Кто использует CPU · топ-6', 'cores', ('topk(6, sum by(namespace,container) (rate(container_cpu_usage_seconds_total{container!="",container!="POD",pod!=""}[$__rate_interval])))', '{{namespace}} / {{container}}')),
         ('table', 'Что требует внимания', 'short', [('count by(alertname,severity) (ALERTS{alertstate="firing",severity=~"warning|critical"}) or label_replace(vector(0), "alertname", "Нет активных предупреждений и критических ошибок", "", "")', '')], 12),
     ])
@@ -148,7 +146,7 @@ def main():
         chart('Доля ошибок сервера · 5xx', 'percent', (f'100 * (sum(rate({API}{{status=~"5.."}}[$__rate_interval])) or {ZERO}) / clamp_min(({HTTP_RATE}), 0.001)', '5xx / all')),
         chart('CPU процесса API', 'cores', ('rate(process_cpu_seconds_total{job="monitoring/finops-api"}[$__rate_interval])', '{{pod}}')),
         chart('RAM процесса API', 'bytes', ('process_resident_memory_bytes{job="monitoring/finops-api"}', '{{pod}}')),
-        chart('Создание транзакций · результат запроса', 'reqps', *[(f'sum(rate({API}{{method="POST",route=~"/transactions|/bot/transactions",status=~"{status}"}}[$__rate_interval])) or {ZERO}', label) for status,label in [('2..','Приняты'),('[45]..','Отклонены')]], description='Результат HTTP-запроса на создание транзакции. Успешный ответ API ещё не означает завершение обработки в Kafka.'),
+        chart('Создание транзакций · результат запроса', 'reqps', *[(f'sum(rate({API}{{method="POST",route=~"/transactions|/bot/transactions",status=~"{status}"}}[$__rate_interval])) or {ZERO}', label) for status,label in [('2..','Приняты'),('[45]..','Отклонены')]], description='Результат HTTP-запроса на создание транзакции.'),
         chart('Доступность каждого экземпляра API', 'short', (UP, '{{pod}}')),
     ])
     edge='traefik_service_requests_total{service=~"$service"}'
@@ -177,21 +175,6 @@ def main():
         chart('Строки · чтение и изменение', 'ops', *[(f'sum(rate(pg_stat_database_tup_{suffix}{pg}[$__rate_interval]))', label) for suffix,label in [('returned','Чтение'),('inserted','Добавлено'),('updated','Обновлено'),('deleted','Удалено')]]),
         chart('Блокировки по типу', 'short', (f'sum by(mode) (pg_locks_count{pg})', '{{mode}}')),
         chart('Взаимные блокировки за час', 'short', (f'sum(increase(pg_stat_database_deadlocks{pg}[1h]))', 'Взаимные блокировки')),
-    ])
-    group='{topic="transactions",consumergroup="finops-analytics"}'
-    dashboard('kafka', '06 Очередь событий Kafka', 'Один брокер, одна копия данных. События transactions обрабатывает группа finops-analytics. Отказоустойчивого кластера пока нет.', [
-        stat('Брокер Kafka доступен', 'min(up{job="monitoring/kafka-broker"})', health=True), stat('Топики · весь кластер', 'max(kafka_controller_kafkacontroller_globaltopiccount)'),
-        stat('Партиции · transactions', 'kafka_topic_partitions{topic="transactions"}'), stat('Неполные копии партиций', 'sum(kafka_server_replicamanager_underreplicatedpartitions)', thresholds=(1,2)),
-        stat('Недоступные партиции', 'sum(kafka_controller_kafkacontroller_offlinepartitionscount)', thresholds=(1,2)),
-        stat('Партиции без позиции', f'count(kafka_consumergroup_current_offset{group} < 0) or (0 * max(kafka_brokers))', description='У пустой партиции может ещё не быть сохранённой позиции. Это нормальное состояние, а не отрицательное отставание.'),
-        chart('Поступление сообщений · все топики', 'ops', ('rate(kafka_server_brokertopicmetrics_messagesin_total{topic=""}[$__rate_interval])', 'Сообщения')),
-        chart('Kafka · входящий и исходящий поток', 'Bps', ('rate(kafka_server_brokertopicmetrics_bytesin_total{topic=""}[$__rate_interval])', 'Входящий'), ('rate(kafka_server_brokertopicmetrics_bytesout_total{topic=""}[$__rate_interval])', 'Исходящий')),
-        chart('Отставание обработчика · по партициям', 'short', (f'kafka_consumergroup_lag{group} >= 0', 'Партиция {{partition}}'), description='Показаны партиции с сохранённой позицией. Если их нет, проверьте график позиций ниже. Отсутствие данных не означает нулевое отставание.'),
-        chart('Работающие обработчики FinOps', 'short', ('kafka_consumergroup_members{consumergroup="finops-analytics"}', 'finops-analytics')),
-        chart('Сохранённая позиция обработчика', 'short', (f'kafka_consumergroup_current_offset{group}', 'Партиция {{partition}}'), negative=True, description='Значение -1: обработчик ещё не сохранил позицию в этой партиции. Обычно это пустая партиция.'),
-        chart('Последняя позиция в журнале', 'short', ('kafka_topic_partition_current_offset{topic="transactions"}', 'Партиция {{partition}}')),
-        chart('RAM брокера Kafka', 'bytes', ('container_memory_working_set_bytes{namespace="kafka",container="kafka",pod="finops-kafka-combined-0"}', 'Рабочая память')),
-        chart('CPU брокера Kafka', 'cores', ('rate(container_cpu_usage_seconds_total{namespace="kafka",container="kafka",pod="finops-kafka-combined-0"}[$__rate_interval])', 'CPU')),
     ])
 
 
