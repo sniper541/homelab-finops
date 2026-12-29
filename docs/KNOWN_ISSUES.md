@@ -58,3 +58,7 @@ Telegram. Для ввода доступны первые 200 активных �
 
 ### 28.12.2026 · этап 26 · отдельный запуск Alembic
 Коммиты `a45d089`/`57b6160` развернули API/Web, но Alembic не запускается автоматически при rollout. 2026-12-28 миграции `a62401ed9b42` и `a62501ed9b42` применены отдельным Job после явного согласия владельца. Pod прошёл обязательную Vault admission injection; Alembic завершился с exit 0. Runtime metadata подтвердила колонку и точечные права на audit/activity; table-wide audit SELECT и request_id SELECT отсутствуют. API 2/2 Ready, за последние 10 минут UndefinedColumn в логах не найден. Runtime role остаётся без DDL, отдельной роли `finops_migrator` нет. Для будущих релизов нужен документированный одноразовый migration flow или отдельная ограниченная Vault role; не запускать DDL под runtime ролью и не менять alembic_version вручную.
+
+### 29.12.2026 · этап 27 · роль consumer и legacy RLS
+
+Рабочий consumer получает `database/creds/finops-api`; эта роль разрешает чтение транзакций. Кандидат отдельной lease проверен на Vault 2.0.4 и PostgreSQL 17. До смены манифеста нужен авторизованный Vault-оператор и подтверждение изменения прав. RLS на users, transactions и categories пока выключена. Миграция требует прогонов под runtime-ролью, проверки копии и отдельного запуска.
