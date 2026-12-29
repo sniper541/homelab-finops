@@ -52,30 +52,12 @@ persistence:
   size: 2Gi
 env:
   GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
-podAnnotations:
-  vault.hashicorp.com/agent-inject: "true"
-  vault.hashicorp.com/agent-pre-populate-only: "true"
-  vault.hashicorp.com/role: finops-grafana
-  vault.hashicorp.com/agent-run-as-user: "472"
-  vault.hashicorp.com/agent-run-as-group: "472"
-  vault.hashicorp.com/agent-service-account-token-volume-name: vault-auth
-  vault.hashicorp.com/agent-inject-secret-oauth-client-secret: finops/data/grafana
-  vault.hashicorp.com/agent-inject-perms-oauth-client-secret: "0400"
-  vault.hashicorp.com/error-on-missing-key-oauth-client-secret: "true"
-  vault.hashicorp.com/agent-inject-template-oauth-client-secret: |
-    {{- with secret "finops/data/grafana" -}}{{ .Data.data.client_secret }}{{- end -}}
-  vault.hashicorp.com/agent-inject-secret-secret-key: finops/data/grafana
-  vault.hashicorp.com/agent-inject-perms-secret-key: "0400"
-  vault.hashicorp.com/agent-inject-template-secret-key: |
-    {{- with secret "finops/data/grafana" -}}{{ .Data.data.secret_key }}{{- end -}}
-extraContainerVolumes:
-  - name: vault-auth
-    projected:
-      sources:
-        - serviceAccountToken:
-            path: token
-            audience: vault
-            expirationSeconds: 3600
+extraSecretMounts:
+  - name: grafana-credentials
+    secretName: finops-grafana-credentials
+    mountPath: /etc/finops/credentials
+    defaultMode: 0440
+    readOnly: true
 extraVolumeMounts:
   - name: platform-dashboards
     mountPath: /var/lib/grafana/dashboards/finops
@@ -118,7 +100,7 @@ grafana.ini:
     disable_initial_admin_creation: true
     cookie_secure: true
     cookie_samesite: lax
-    secret_key: $__file{/vault/secrets/secret-key}
+    secret_key: $__file{/etc/finops/credentials/secret-key}
     content_security_policy: true
   auth:
     disable_login_form: true
@@ -134,7 +116,7 @@ grafana.ini:
     allow_sign_up: true
     auto_login: true
     client_id: grafana
-    client_secret: $__file{/vault/secrets/oauth-client-secret}
+    client_secret: $__file{/etc/finops/credentials/oauth-client-secret}
     scopes: openid profile email
     auth_url: https://auth.sniper541.com/realms/finops/protocol/openid-connect/auth
     token_url: https://auth.sniper541.com/realms/finops/protocol/openid-connect/token

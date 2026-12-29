@@ -16,28 +16,24 @@ The `grafana_roles` claim maps the explicitly assigned realm role
 `grafana-admin` to GrafanaAdmin. Other authenticated users receive Viewer.
 `mikhail` has the administrator role. Role synchronization remains enabled.
 
-Vault KV v2 paths and Kubernetes identities:
+Grafana mounts the Kubernetes Secret `monitoring/finops-grafana-credentials`
+through its Helm chart. It reads `oauth-client-secret` and `secret-key` via file
+providers from the read-only directory `/etc/finops/credentials`. Values are
+installed separately from GitOps manifests and protected by K3s Secret encryption.
+Rotate the OAuth client secret in Keycloak and Kubernetes together, then restart
+Grafana. Keep the encryption key stable alongside Grafana's PVC. Changing it
+makes stored encrypted data unreadable. The former Vault path `finops/data/grafana`
+is retained during migration for rollback.
 
-| Path | Policy / Kubernetes role | ServiceAccount / namespace |
-| --- | --- | --- |
-| `finops/data/grafana` | `finops-grafana` | `grafana` / `monitoring` |
-| `finops/data/postgres-exporter` | `finops-postgres-exporter` | `postgres-exporter` / `monitoring` |
+The PostgreSQL exporter reads `DATA_SOURCE_PASS_FILE` from the Vault injector.
+Its ServiceAccount is `postgres-exporter` in `monitoring`, with policy and role
+`finops-postgres-exporter` for `finops/data/postgres-exporter`. Its projected
+token has audience `vault`. Rotate the monitoring password in PostgreSQL and
+Vault together, then restart the exporter.
 
-The injector authenticates with a projected token whose audience is `vault`.
-Its init container writes mode-0400 files, owned by the workload UID.
-Grafana reads its OAuth client secret and encryption key through file providers.
-The exporter uses `DATA_SOURCE_PASS_FILE`. No OAuth credential is rendered into
-a ConfigMap, Helm value or Kubernetes Secret. The TLS certificate remains a
-cert-manager-managed Kubernetes Secret.
-
-`configure_access.py` documents the idempotent operator reconciliation. It needs
-authenticated, in-memory Keycloak/Vault callables and a local PostgreSQL admin
-connection; it contains no credential. Repeated execution preserves existing
-Grafana encryption and exporter keys. Rotate the OAuth secret in Keycloak and
-Vault together, then restart Grafana. Rotate the PostgreSQL monitoring password
-in PostgreSQL and Vault together, then restart its exporter. Init-only injection
-does not automatically reload changed secrets. Keep Grafana's encryption key
-stable alongside its PVC; replacing it makes stored encrypted data unreadable.
+`configure_access.py` documents the original Vault-based operator reconciliation.
+It needs authenticated, in-memory Keycloak/Vault callables and a local PostgreSQL
+admin connection. Repeated execution preserves the existing keys in Vault.
 
 The PostgreSQL `finops_monitor` role is limited to `pg_monitor`, five connections,
 and a ten-second statement timeout. The exporter does not collect SQL statements.
@@ -81,7 +77,7 @@ Prometheus targets after changes. Allow up to ten minutes for initial Grafana
 migrations; normal restarts should be much faster.
 
 The Grafana PVC is 2 GiB on local-path. This is persistence, not an off-node
-backup or high availability. Back up the PVC together with its Vault encryption
+backup or high availability. Back up the PVC together with its Grafana encryption
 key before upgrades or host recovery.
 
 Review VM memory before Stage 18.3. An 8-GiB node has limited headroom for the
