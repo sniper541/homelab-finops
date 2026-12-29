@@ -1,0 +1,25 @@
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: finops-api-admission-source
+  namespace: finops
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  headers:
+    # Overwrite the internal key so all requests use the same bucket.
+    customRequestHeaders:
+      X-FinOps-Edge-Bucket: public-api
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: finops-api-inflight
+  namespace: finops
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  inFlightReq:
+    amount: 16
+    sourceCriterion:
+      requestHeaderName: X-FinOps-Edge-Bucket

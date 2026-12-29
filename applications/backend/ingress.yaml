@@ -6,6 +6,7 @@ metadata:
   namespace: finops
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: finops-finops-api-admission-source@kubernetescrd,finops-finops-api-inflight@kubernetescrd
 
 spec:
   ingressClassName: traefik
