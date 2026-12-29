@@ -20,32 +20,6 @@ spec:
       labels:
         app: finops-bot
 
-      annotations:
-        vault.hashicorp.com/agent-inject: "true"
-        vault.hashicorp.com/agent-pre-populate-only: "true"
-        vault.hashicorp.com/role: "finops-bot"
-        vault.hashicorp.com/agent-service-account-token-volume-name: "vault-auth"
-
-        vault.hashicorp.com/agent-run-as-group: "10001"
-        vault.hashicorp.com/agent-run-as-user: "10001"
-        vault.hashicorp.com/error-on-missing-key-worker: "true"
-        vault.hashicorp.com/error-on-missing-key-keycloak-client-secret: "true"
-
-        vault.hashicorp.com/agent-inject-secret-worker: "finops/data/bot"
-        vault.hashicorp.com/agent-inject-template-worker: |
-          {{- with secret "finops/data/bot" -}}
-          {{ .Data.data.TELEGRAM_PROXY_SECRET }}
-          {{- end }}
-        vault.hashicorp.com/agent-inject-perms-worker: "0440"
-
-        # Keycloak client secret
-        vault.hashicorp.com/agent-inject-secret-keycloak-client-secret: "finops/data/bot"
-        vault.hashicorp.com/agent-inject-template-keycloak-client-secret: |
-          {{- with secret "finops/data/bot" -}}
-          {{ .Data.data.KEYCLOAK_CLIENT_SECRET }}
-          {{- end }}
-        vault.hashicorp.com/agent-inject-perms-keycloak-client-secret: "0440"
-
     spec:
       serviceAccountName: finops-bot
       terminationGracePeriodSeconds: 100
@@ -55,13 +29,6 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
-        - name: vault-auth
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  audience: vault
-                  expirationSeconds: 3600
 
       securityContext:
         runAsNonRoot: true
@@ -78,9 +45,6 @@ spec:
             - /bin/sh
             - -ec
             - |
-              export TELEGRAM_PROXY_SECRET="$(cat /vault/secrets/worker)"
-              export KEYCLOAK_CLIENT_SECRET="$(cat /vault/secrets/keycloak-client-secret)"
-
               test -n "$TELEGRAM_PROXY_SECRET" && test -n "$KEYCLOAK_CLIENT_SECRET" || exit 1
               exec python app/main.py
 
@@ -88,6 +52,18 @@ spec:
             - name: health
               mountPath: /run/finops
           env:
+            - name: TELEGRAM_PROXY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: finops-bot-credentials
+                  key: TELEGRAM_PROXY_SECRET
+
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: finops-bot-credentials
+                  key: KEYCLOAK_CLIENT_SECRET
+
             - name: FINOPS_API_URL
               value: "https://api.sniper541.com"
 
