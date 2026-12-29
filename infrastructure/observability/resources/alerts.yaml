@@ -34,7 +34,7 @@ spec:
             severity: critical
           annotations:
             summary: Бот FinOps не готов
-            description: Проверьте инъекцию Vault, готовность Worker и ответы getUpdates. Исключите второй poller. Не выводите токены и не отключайте проверку ключа хоста.
+            description: Проверьте Kubernetes Secret бота, готовность Worker и ответы getUpdates. Исключите второй poller. Не выводите токены и не отключайте проверку ключа хоста.
         - alert: FinOpsAPIUnavailable
           expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"})
           for: 2m
@@ -42,7 +42,7 @@ spec:
             severity: critical
           annotations:
             summary: Нет доступных реплик FinOps API
-            description: Проверьте readiness, инъекцию Vault и доступ к PostgreSQL, даже если метрики API доступны.
+            description: Проверьте readiness, Secret API и доступ к PostgreSQL, даже если метрики API доступны.
         - alert: FinOpsAPIDown
           expr: sum(up{job="monitoring/finops-api"}) == 0 or absent(up{job="monitoring/finops-api"})
           for: 2m
@@ -82,7 +82,7 @@ spec:
             severity: critical
           annotations:
             summary: PostgreSQL monitoring connection is unavailable
-            description: Check postgres-0, exporter readiness and its Vault-injected monitoring credential.
+            description: Check postgres-0, exporter readiness and its Kubernetes monitoring Secret.
         - alert: FinOpsPostgreSQLConnectionPressure
           expr: sum(pg_stat_database_numbackends) / max(pg_settings_max_connections) > 0.8
           for: 10m
