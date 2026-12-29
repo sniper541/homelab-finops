@@ -24,18 +24,6 @@ spec:
         app: finops-api
       annotations:
         finops.sniper541.com/auth-issuer: "https://auth.sniper541.com/realms/finops"
-        vault.hashicorp.com/agent-inject: "true"
-        vault.hashicorp.com/role: "finops-api"
-        vault.hashicorp.com/agent-service-account-token-volume-name: "vault-auth"
-        vault.hashicorp.com/agent-run-as-user: "10001"
-        vault.hashicorp.com/agent-run-as-group: "10001"
-        vault.hashicorp.com/agent-inject-secret-database.json: "database/creds/finops-api"
-        vault.hashicorp.com/agent-inject-template-database.json: |
-          {{- with secret "database/creds/finops-api" -}}
-          {{ .Data | toJSON }}
-          {{- end }}
-        vault.hashicorp.com/agent-inject-perms-database.json: "0400"
-        vault.hashicorp.com/error-on-missing-key-database.json: "true"
 
     spec:
       serviceAccountName: finops-api
@@ -45,13 +33,10 @@ spec:
           secret:
             secretName: finops-api-owner-pin
             defaultMode: 0440
-        - name: vault-auth
-          projected:
-            sources:
-              - serviceAccountToken:
-                  path: token
-                  audience: vault
-                  expirationSeconds: 3600
+        - name: postgres-credentials
+          secret:
+            secretName: finops-api-postgres-credentials
+            defaultMode: 0440
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -81,6 +66,9 @@ spec:
             - name: owner-pin
               mountPath: /etc/finops/owner
               readOnly: true
+            - name: postgres-credentials
+              mountPath: /etc/finops/postgres
+              readOnly: true
 
           envFrom:
             - configMapRef:
@@ -94,7 +82,7 @@ spec:
             - name: POSTGRES_DB
               value: finops
             - name: POSTGRES_CREDENTIALS_FILE
-              value: /vault/secrets/database.json
+              value: /etc/finops/postgres/database.json
 
           # Keep serving while EndpointSlice removal propagates to Traefik.
           lifecycle:
