@@ -8,23 +8,14 @@ application manifests in `../argocd`.
 
 ## Authentication and secret rotation
 
-Grafana uses the `grafana` confidential Keycloak client in realm `finops`.
-The callback is `/login/generic_oauth`; code flow requires PKCE S256.
-Refresh tokens and automatic SSO login are enabled. During migration, use /login?disableAutoLogin=true for the local login form.
-Basic Auth, anonymous access and initial local administrator creation are disabled.
-Verify local administrator access and dashboard permissions before removing OAuth.
-The `grafana_roles` claim maps the explicitly assigned realm role
-`grafana-admin` to GrafanaAdmin. Other authenticated users receive Viewer.
-`mikhail` has the administrator role. Role synchronization remains enabled.
+Grafana uses local form login. The owner verified a separate local administrator,
+organization permissions and dashboard access before OAuth removal.
+HTTP Basic, anonymous access and automatic initial admin creation stay disabled.
 
-Grafana mounts the Kubernetes Secret `monitoring/finops-grafana-credentials`
-through its Helm chart. It reads `oauth-client-secret` and `secret-key` via file
-providers from the read-only directory `/etc/finops/credentials`. Values are
-installed separately from GitOps manifests and protected by K3s Secret encryption.
-Rotate the OAuth client secret in Keycloak and Kubernetes together, then restart
-Grafana. Keep the encryption key stable alongside Grafana's PVC. Changing it
-makes stored encrypted data unreadable. The former Vault path `finops/data/grafana`
-is retained during migration for rollback.
+Grafana reads only secret-key from monitoring/finops-grafana-credentials
+via /etc/finops/credentials. Preserve that key and the PVC together.
+The obsolete OAuth client key can be removed separately after cutover.
+Rollback before key retirement requires the previous chart values and client.
 
 The PostgreSQL exporter reads the password file from the read-only mount of
 `monitoring/finops-postgres-exporter-credentials`. Its ServiceAccount is

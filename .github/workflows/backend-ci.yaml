@@ -66,6 +66,15 @@ jobs:
         run: |
           pytest -v
 
+      - name: Check native sessions as the restricted runtime role
+        working-directory: applications/backend
+        env:
+          PGPASSWORD: ci-test-only
+        run: |
+          psql -h localhost -U finops_test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE ROLE finops_runtime NOLOGIN' -c 'CREATE DATABASE session_test'
+          POSTGRES_DB=session_test alembic upgrade head
+          psql -h localhost -U finops_test -d session_test -v ON_ERROR_STOP=1 -c 'SET ROLE finops_runtime' -c 'SELECT token_digest, user_id, issued_at, expires_at, revoked_at FROM native_auth_sessions LIMIT 0'
+
       - name: Log in to GHCR
         uses: docker/login-action@v4.6.0
         with:
