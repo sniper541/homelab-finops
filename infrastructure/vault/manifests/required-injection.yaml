@@ -46,6 +46,16 @@ spec:
            (!has(v.secret.optional) || !v.secret.optional)) &&
          object.spec.containers.exists(c, c.name == 'grafana' && has(c.volumeMounts) &&
            c.volumeMounts.exists(m, m.name == 'grafana-credentials' &&
+             m.mountPath == '/etc/finops/credentials' && has(m.readOnly) && m.readOnly))) ||
+        (request.namespace == 'monitoring' &&
+         object.spec.serviceAccountName == 'postgres-exporter' &&
+         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+         has(object.spec.volumes) && object.spec.volumes.exists(v,
+           v.name == 'postgres-exporter-credentials' && has(v.secret) &&
+           v.secret.secretName == 'finops-postgres-exporter-credentials' &&
+           (!has(v.secret.optional) || !v.secret.optional)) &&
+         object.spec.containers.exists(c, c.name == 'postgres-exporter' && has(c.volumeMounts) &&
+           c.volumeMounts.exists(m, m.name == 'postgres-exporter-credentials' &&
              m.mountPath == '/etc/finops/credentials' && has(m.readOnly) && m.readOnly)))
       message: Required Vault injection or approved FinOps Secret references are missing.
 ---
