@@ -29,8 +29,6 @@ async def test_plans(client,users,issue_token,monkeypatch,limited,currency):
                 db.execute("SET LOCAL ROLE finops_runtime")
                 yield db
         monkeypatch.setattr(planning,"get_connection",runtime)
-    events=[]
-    monkeypatch.setattr("app.planning.publish_transaction_created",events.append,raising=False)
     a,b=[{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     wallet=(await client.post("/wallets",headers=key(a),json=dict(name="One",kind="cash",currency=currency,opening_balance="50.50"))).json()["id"]
     cat=(await client.post("/categories",headers=a,json=dict(name="Rent",type="expense"))).json()["id"]
@@ -53,7 +51,7 @@ async def test_plans(client,users,issue_token,monkeypatch,limited,currency):
     assert (await client.post("/plans/rules",headers=key(a),json=rule)).status_code==200
     start=await plans(a)
     assert start["goals"][0]["balance"]=="50.50"
-    assert not events and (await plans(b))["rules"]==[]
+    assert (await plans(b))["rules"]==[]
     due=start["rules"][0]
     assert due["due"] and due["next_due"]=="2024-01-31"
     path=f"/plans/rules/{due['id']}/confirm"
@@ -65,7 +63,6 @@ async def test_plans(client,users,issue_token,monkeypatch,limited,currency):
     results=await asyncio.gather(confirm(h),confirm(h))
     assert all(r.status_code==200 for r in results)
     assert (await confirm(key(a))).status_code==409
-    assert len(events)==1
     end=await plans(a)
     assert end["rules"][0]["next_due"]=="2024-02-29"
     assert end["goals"][0]["balance"]=="40.49"
@@ -111,13 +108,11 @@ async def test_permissions(users):
             assert cur.execute("SELECT * FROM monthly_budgets").fetchall()==[]
 
 
-async def test_subscription_lifecycle(client, users, issue_token, monkeypatch):
+async def test_subscription_lifecycle(client, users, issue_token):
     from datetime import UTC
 
     from app import auth
 
-    events = []
-    monkeypatch.setattr("app.planning.publish_transaction_created", events.append)
     user = users[0]
     web = {"Authorization": "Bearer " + issue_token(user["sub"])}
     token = issue_token(azp=auth.BOT_CLIENT_ID,
@@ -148,7 +143,6 @@ async def test_subscription_lifecycle(client, users, issue_token, monkeypatch):
     body = dict(due="2024-02-29", confirm=True, version=2)
     result = await asyncio.gather(post("confirm", body), post("confirm", body, bot, "/bot"))
     assert sorted(r.status_code for r in result) == [200, 409]
-    assert len(events) == 1
     assert (await overview())["paid"] == [dict(currency="USD", type="expense", month="0.00", year="10.01")]
 
     preferences = (await client.get("/bot/timezone", headers=bot)).json()

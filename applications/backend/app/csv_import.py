@@ -14,7 +14,6 @@ from pydantic import Field, StrictBool
 
 from app.auth import get_current_user
 from app.database import get_connection
-from app.kafka import publish_transaction_created
 from app.ledger import Payload, scoped
 from app.preferences import browser
 from app.link import PrivateRoute
@@ -77,7 +76,6 @@ def parse(text):
 
 def process(uid,payload,receipt=None):
     rows=parse(payload.csv)
-    events=[]
     source=digest([payload.wallet_id,payload.csv])
     with get_connection() as db, scoped(db,uid) as cur:
         cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(f"csv/{uid}",))
@@ -130,16 +128,13 @@ def process(uid,payload,receipt=None):
         for key,(row,cid,fingerprint) in ids.items():
             entry=cur.execute("""INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
                 wallet_id,currency,source) VALUES (%s,%s,%s,%s,(%s::date+time '12:00') AT TIME ZONE %s,%s,%s,'import')
-                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at""",
+                RETURNING id""",
                 (uid,cid,Decimal(row["amount"]),row["description"],row["date"],zone,payload.wallet_id,wallet["currency"])).fetchone()
             cur.execute("""INSERT INTO request_receipts(user_id,action,request_id,payload_digest,resource_id)
                            VALUES (%s,'csv.row',%s,%s,%s)""",(uid,key,fingerprint,entry["id"]))
-            events.append(dict(entry,amount=float(entry["amount"])))
         cur.execute("""INSERT INTO request_receipts(user_id,action,request_id,payload_digest,resource_id)
-                       VALUES (%s,'csv.done',%s,%s,%s)""",(uid,receipt,source,len(events)))
-    for event in events:
-        publish_transaction_created(event)
-    return {"count":len(events),"replayed":False}
+                       VALUES (%s,'csv.done',%s,%s,%s)""",(uid,receipt,source,len(ids)))
+    return {"count":len(ids),"replayed":False}
 
 
 @router.post("/preview")

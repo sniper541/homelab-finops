@@ -11,7 +11,6 @@ from pydantic import Field, StrictBool
 from app.auth import get_current_user, get_bot_user, require_bot
 from app.currencies import Currency
 from app.database import get_connection
-from app.kafka import publish_transaction_created
 from app.ledger import Key, Payload, Name, scoped, once
 from app.recurrence import occurrence, occurrences
 
@@ -370,7 +369,6 @@ def skip_rule(rule_id: Id, payload: ScheduledDate, key: Key, user=Depends(get_cu
 def record_payment(uid, rule_id, payload, key):
     if not payload.confirm:
         raise HTTPException(422, "Confirmation required")
-    event = {}
     with get_connection() as db, scoped(db, uid) as cur:
         def insert():
             r = pending_rule(cur, uid, rule_id, payload)
@@ -383,15 +381,12 @@ def record_payment(uid, rule_id, payload, key):
                 INSERT INTO transactions(user_id,category_id,amount,occurred_at,wallet_id,
                     currency,source,recurring_rule_id,scheduled_for,description)
                 VALUES (%s,%s,%s,%s::timestamp AT TIME ZONE %s,%s,%s,'recurring',%s,%s,%s)
-                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at
+                RETURNING id
             """, (uid, r["category_id"], r["amount"], r["d"], zone, r["wallet_id"], r["currency"],
                   rule_id, r["next_due"], r["name"])).fetchone()
             advance_rule(cur, uid, rule_id, r)
-            event.update(row, amount=float(row["amount"]))
             return row["id"]
         result = once(cur, uid, f"rule.{rule_id}", key, payload, insert, legacy_defaults={"version": None})
-    if event:
-        publish_transaction_created(event)
     return result
 
 

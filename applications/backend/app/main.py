@@ -11,7 +11,6 @@ from typing import Literal
 from app.auth import bot_telegram_id, get_bot_user, get_current_user
 from app.database import DatabaseUnavailable, get_connection
 from fastapi.responses import JSONResponse
-from app.kafka import publish_transaction_created
 from app.ledger import Key, ledger_router, once, scoped
 from app import categories as library
 from app.categories import defaults as default_categories, get_categories, router as categories_router
@@ -130,7 +129,7 @@ def create_transaction(payload: TransactionCreateRequest, current_user: dict = D
 
 
 def save_transaction(payload, uid, key=None):
-    event = {}
+    created = {}
     with get_connection() as db, scoped(db, uid) as cur:
         def insert():
             row = cur.execute("""
@@ -141,17 +140,16 @@ def save_transaction(payload, uid, key=None):
             """, (uid, payload.amount, payload.description, payload.category_id, uid)).fetchone()
             if not row:
                 raise HTTPException(400, "Invalid category")
-            event.update(row, amount=float(row["amount"]))
+            created.update(row, amount=float(row["amount"]))
             return row["id"]
 
         if key is None:
             insert()
         else:
             receipt = once(cur, uid, "telegram.entry", key, payload, insert)
-            if not event:
+            if not created:
                 return {**receipt, "amount": float(payload.amount), "replayed": True}
-    publish_transaction_created(event)
-    return event
+    return created
 
 
 class Entry(RequestModel):
@@ -220,7 +218,6 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
     name = (payload.new_category or "").strip()
     if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
         raise HTTPException(422, "Choose one category")
-    event = {}
     with get_connection() as db, scoped(db, uid) as cur:
         def insert():
             if entry_id is not None:
@@ -270,17 +267,14 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
                 INSERT INTO transactions(user_id,category_id,amount,description,occurred_at,
                                          wallet_id,currency,source)
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
-                RETURNING id,user_id,category_id,amount,currency,description,occurred_at,created_at
+                RETURNING id
             """, (uid, category["id"], payload.amount, payload.description,
                   payload.occurred_at, payload.wallet_id, currency, origin)).fetchone()
             replace_tags(cur, uid, row["id"], tags)
-            event.update(row, amount=float(row["amount"]))
             return row["id"]
 
         action = "telegram.wallet" if origin == "telegram" else "entry"
         result = once(cur, uid, action if entry_id is None else f"edit.{entry_id}", key, payload, insert)
-    if event:
-        publish_transaction_created(event)
     return result
 
 

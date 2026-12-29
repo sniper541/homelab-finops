@@ -6,9 +6,7 @@ import pytest
 pytestmark = pytest.mark.anyio
 
 
-async def test_entry(client, users, issue_token, monkeypatch):
-    events = []
-    monkeypatch.setattr("app.main.publish_transaction_created", events.append)
+async def test_entry(client, users, issue_token):
     a, b = [{"Authorization": "Bearer " + issue_token(u["sub"])} for u in users]
 
     def key(h):
@@ -40,7 +38,6 @@ async def test_entry(client, users, issue_token, monkeypatch):
     assert (await post(h)).json() == result.json()
     assert (await post(h, amount="10.16")).status_code == 409
     assert (await post(key(a))).status_code == 409
-    assert len(events) == 1
     assert await balance() == Decimal("-10.15")
     t, = (await client.get("/transactions", headers=a)).json()
     assert t["wallet_id"] == wid and t["currency"] == "RUB" and t["source"] == "web"
@@ -63,4 +60,4 @@ async def test_entry(client, users, issue_token, monkeypatch):
     assert (await client.put(f"/wallets/{wid}", headers=a, json=edit)).is_success
     assert (await post(key(a), new_category="New")).status_code == 404
     assert (await post(h)).json() == result.json()
-    assert len(events) == 3
+    assert len((await client.get("/transactions", headers=a)).json()) == 3

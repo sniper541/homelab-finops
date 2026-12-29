@@ -5,9 +5,7 @@ import pytest
 pytestmark = pytest.mark.anyio
 
 
-async def test_edit_entry(client, users, issue_token, monkeypatch):
-    events=[]
-    monkeypatch.setattr("app.main.publish_transaction_created",events.append)
+async def test_edit_entry(client, users, issue_token):
     a,b=[{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     def fresh(h):
         return {**h,"Idempotency-Key":str(uuid4())}
@@ -30,7 +28,6 @@ async def test_edit_entry(client, users, issue_token, monkeypatch):
     assert (await edit(h)).json()==response.json()
     assert (await edit(fresh(a))).status_code==409
     assert (await edit(h,amount="9.00")).status_code==409
-    assert len(events)==1
     row,=(await client.get("/transactions",headers=a)).json()
     assert row["version"]==2 and row["category"]["name"]=="Coffee"
     assert row["amount_text"]=="3.15" and row["wallet_id"]==two
@@ -39,7 +36,7 @@ async def test_edit_entry(client, users, issue_token, monkeypatch):
     for _ in range(2):
         result=await client.post("/entries",headers=h,json=copy)
         assert result.status_code==200 and result.json()["id"]!=original
-    assert len(events)==2
+    assert len((await client.get("/transactions", headers=a)).json()) == 2
     assert [float(w["balance"]) for w in (await client.get("/wallets",headers=a)).json()]==[0,-6.3]
     assert (await client.post(f"/transactions/{original}/trash?version=2",headers=a)).status_code==200
     assert (await edit(fresh(a),version=3)).status_code==409

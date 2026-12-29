@@ -7,7 +7,7 @@ HEADER="date;type;category;amount;description"
 ROW='2025-03-01;expense;Кафе;12,35;"Кофе; чай"'
 
 
-async def test_csv(client,users,issue_token,monkeypatch):
+async def test_csv(client,users,issue_token):
     a,b=[{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
     wallet=(await client.post("/wallets",headers={**a,"Idempotency-Key":str(uuid4())},
                               json={"name":"Cash","kind":"cash","currency":"USD"})).json()["id"]
@@ -32,12 +32,9 @@ async def test_csv(client,users,issue_token,monkeypatch):
     assert (await apply(a,dict(data,csv=data["csv"].replace("12,35","15,20")),receipt)).status_code==409
     assert (await apply(b,data,receipt)).status_code in (404,409)
     assert (await apply(a,data,str(uuid4()))).status_code==409
-    events=[]
-    monkeypatch.setattr("app.csv_import.publish_transaction_created",events.append)
     for _ in range(2):
         r=await apply(a,data,receipt)
         assert r.status_code==200 and r.json()["count"]==2
-    assert len(events)==2
     rows=(await client.get("/transactions",headers=a)).json()
     assert len(rows)==2 and all(r["source"]=="import" and r["currency"]=="USD" for r in rows)
     assert rows[-1]["description"]=="Кофе; чай"
@@ -46,7 +43,7 @@ async def test_csv(client,users,issue_token,monkeypatch):
     assert (await client.get("/wallets",headers=a)).json()[0]["balance"].startswith("87.65")
 
 
-async def test_batch_limit_and_expired_receipt(client,users,issue_token,monkeypatch):
+async def test_batch_limit_and_expired_receipt(client,users,issue_token):
     from app.database import get_connection
     h={"Authorization":"Bearer "+issue_token(users[0]["sub"])}
     wid=(await client.post("/wallets",headers={**h,"Idempotency-Key":str(uuid4())},
@@ -63,8 +60,6 @@ async def test_batch_limit_and_expired_receipt(client,users,issue_token,monkeypa
     assert (await client.post(path+"confirm",headers=h,json=dict(data,receipt=receipt,confirm=True))).status_code==409
     assert (await client.get("/transactions",headers=h)).json()==[]
     result=await client.post(path+"preview",headers=h,json=data)
-    events=[]
-    monkeypatch.setattr("app.csv_import.publish_transaction_created",events.append)
     result=await client.post(path+"confirm",headers=h,json=dict(data,receipt=result.json()["receipt"],confirm=True))
-    assert result.json()["count"]==100 and len(events)==100
+    assert result.json()["count"]==100
     assert (await client.get("/reports/summary",headers=h)).json()["expense"]==1
