@@ -22,7 +22,7 @@ it("shows infrastructure links only in the Owner section and keeps each service 
   expect(html).toContain("Инфраструктурные сервисы");
   expect(html).toContain("Открыть состояние интеграций");
   expect(html).toContain("https://grafana.sniper541.com/");
-  expect(html).toContain("https://vault.sniper541.com/ui/");
+  expect(html).not.toContain("https://vault.sniper541.com/");
   expect(html).toContain('target="_blank" rel="noopener noreferrer"');
   auth.hasResourceRole.mockReturnValue(false);
 });

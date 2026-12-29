@@ -30,7 +30,6 @@ function InfrastructureLinks(){
   const services=[
     {label:"Grafana",href:"https://grafana.sniper541.com/"},
     {label:"Argo CD",href:"https://argocd.sniper541.com/"},
-    {label:"Vault",href:"https://vault.sniper541.com/ui/"},
     {label:"Keycloak",href:"https://auth.sniper541.com/realms/finops/account/"},
   ];
   return <section aria-label="Инфраструктурные сервисы">
