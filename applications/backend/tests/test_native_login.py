@@ -1,0 +1,113 @@
+"""Native browser login, origin enforcement, expiration and revocation."""
+import time
+from contextlib import contextmanager
+
+import pyotp
+import pytest
+from cryptography.fernet import Fernet
+
+from app import native_login
+from app.database import get_connection
+from app.passwords import hash_password
+
+_ROOT = "/auth/native"
+_ORIGIN = {"Origin": "https://test.invalid"}
+_PASSWORD = "test enrollment phrase"
+_EMAIL = "native@example.test"
+
+
+@pytest.fixture
+def login_data(monkeypatch, users):
+    monkeypatch.setenv("FINOPS_NATIVE_LOGIN", "enabled")
+    monkeypatch.setenv("FINOPS_NATIVE_WEB_ORIGIN", _ORIGIN["Origin"])
+    key = Fernet.generate_key()
+    monkeypatch.setenv("FINOPS_TOTP_KEYS", key.decode("ascii"))
+    user_id = users[0]["id"]
+    secret = pyotp.random_base32()
+    encrypted = Fernet(key).encrypt(f"{user_id}:{secret}".encode("ascii"))
+
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO public.native_auth_credentials (user_id, email_normalized, email_verified_at, password_hash)
+            VALUES (%s, %s, now(), %s)
+            """,
+            (user_id, _EMAIL, hash_password(_PASSWORD)),
+        )
+        conn.execute(
+            """
+            INSERT INTO public.native_auth_totp (user_id, encrypted_secret, pending_until, last_counter)
+            VALUES (%s, %s, now(), %s)
+            """,
+            (user_id, encrypted, int(time.time()) // 30 - 2),
+        )
+
+    @contextmanager
+    def runtime_connection():
+        with get_connection() as conn:
+            if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'finops_runtime'").fetchone():
+                conn.execute("SET LOCAL ROLE finops_runtime")
+            yield conn
+
+    monkeypatch.setattr(native_login, "get_connection", runtime_connection)
+    return user_id, pyotp.TOTP(secret)
+
+
+@pytest.mark.anyio
+async def test_login_cookie_origin_and_logout(client, login_data):
+    user_id, otp = login_data
+    url = f"{_ROOT}/login"
+    data = {"email": _EMAIL.upper(), "password": _PASSWORD, "code": otp.now()}
+    assert (await client.post(url, json=data)).status_code == 403
+    assert (await client.post(url, json=data, headers={"Origin": "https://wrong.invalid"})).status_code == 403
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+
+    response = await client.post(url, headers=_ORIGIN, json=data)
+    assert response.status_code == 204
+    assert response.headers["cache-control"] == "no-store"
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith("__Host-finops-session=")
+    assert all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=strict", "Path=/"))
+    assert "Domain=" not in cookie
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 401
+    assert (await client.post(f"{_ROOT}/logout")).status_code == 403
+
+    response = await client.post(f"{_ROOT}/logout", headers=_ORIGIN)
+    assert response.status_code == 204
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    client.cookies.set("__Host-finops-session", cookie.split(";", 1)[0].split("=", 1)[1])
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_wrong_password_does_not_consume_code_and_lockout_recovers(client, login_data):
+    user_id, otp = login_data
+    url = f"{_ROOT}/login"
+    data = {"email": _EMAIL, "password": "other password", "code": otp.now()}
+    for _ in range(5):
+        response = await client.post(url, headers=_ORIGIN, json=data)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid sign-in"}
+    data.update(password=_PASSWORD, code=otp.now())
+    assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 401
+
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE public.native_auth_totp SET login_window_until = now() WHERE user_id = %s",
+            (user_id,),
+        )
+    data["code"] = otp.now()
+    assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 204
+    with get_connection() as conn:
+        assert conn.execute(
+            "SELECT login_attempts FROM public.native_auth_totp WHERE user_id = %s",
+            (user_id,),
+        ).fetchone() == (0,)
+
+
+@pytest.mark.anyio
+async def test_login_disabled_by_default(client, monkeypatch):
+    monkeypatch.delenv("FINOPS_NATIVE_LOGIN", raising=False)
+    response = await client.post(f"{_ROOT}/login", headers=_ORIGIN, json={})
+    assert response.status_code == 404

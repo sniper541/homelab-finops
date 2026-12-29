@@ -84,10 +84,10 @@ def test_session_denied_when_no_longer_valid(native_user, native_token, change):
             assert issue_session(conn, native_user, timedelta(minutes=5)) is None
 
 
-def test_runtime_cannot_read_password_hashes(native_user):
+def test_runtime_cannot_replace_password_hashes(native_user):
     with get_connection() as conn:
         if not _use_runtime_if_available(conn):
             pytest.skip("Optional runtime role")
         with pytest.raises(InsufficientPrivilege), conn.transaction():
-            conn.execute("SELECT password_hash FROM public.native_auth_credentials WHERE user_id = %s",
+            conn.execute("UPDATE public.native_auth_credentials SET password_hash = password_hash WHERE user_id = %s",
                          (native_user,))

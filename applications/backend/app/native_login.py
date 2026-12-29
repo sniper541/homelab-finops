@@ -1,0 +1,138 @@
+"""Browser session endpoints for the opt-in FinOps native login pilot."""
+import os
+from datetime import timedelta
+from functools import lru_cache
+from secrets import token_urlsafe
+from uuid import uuid4
+
+from cryptography.fernet import MultiFernet
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from psycopg import Connection
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_connection
+from app.link import PrivateRoute
+from app.native_enrollment import NO_STORE
+from app.native_mfa import matching_counter, totp_keys
+from app.native_sessions import issue_session, revoke_session, session_user_id
+from app.passwords import PASSWORD_SLOT, hash_password, verify_password
+
+_COOKIE = "__Host-finops-session"
+_LIFETIME = timedelta(hours=8)
+_COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
+
+
+def login_enabled():
+    if os.getenv("FINOPS_NATIVE_LOGIN") != "enabled":
+        raise HTTPException(404, "Not found", headers=NO_STORE)
+
+
+def require_web_origin(request: Request):
+    allowed = os.getenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.sniper541.com")
+    if not allowed.startswith("https://") or request.headers.getlist("origin") != [allowed]:
+        raise HTTPException(403, "Invalid Web origin", headers=NO_STORE)
+
+
+router = APIRouter(prefix="/auth/native", dependencies=[Depends(login_enabled)], route_class=PrivateRoute)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=1024, repr=False)
+    code: str = Field(pattern=r"^[0-9]{6}$", repr=False)
+
+
+@lru_cache(maxsize=1)
+def _dummy_hash() -> str:
+    return hash_password(token_urlsafe(32))
+
+
+def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet) -> str | None:
+    row = conn.execute(
+        """
+        UPDATE public.native_auth_totp AS t
+        SET login_attempts = CASE WHEN t.login_window_until <= statement_timestamp()
+                                  THEN 1 ELSE t.login_attempts + 1 END,
+            login_window_until = CASE WHEN t.login_window_until <= statement_timestamp()
+                                     THEN statement_timestamp() + interval '5 minutes'
+                                     ELSE t.login_window_until END
+        FROM public.users AS u, public.native_auth_credentials AS c
+        WHERE t.user_id = u.id AND t.user_id = c.user_id AND c.email_normalized = %s
+          AND u.is_active AND c.email_verified_at IS NOT NULL AND t.last_counter IS NOT NULL
+          AND (t.login_window_until <= statement_timestamp() OR t.login_attempts < 5)
+        RETURNING t.user_id, c.password_hash, t.encrypted_secret, t.last_counter,
+                  floor(extract(epoch FROM statement_timestamp()) / 30)::bigint
+        """,
+        (body.email.lower(),),
+    ).fetchone()
+    if row is None:
+        verify_password(body.password, _dummy_hash())
+        return None
+
+    user_id, password_hash, encrypted, last_counter, counter = row
+    if not verify_password(body.password, password_hash):
+        return None
+    matched = matching_counter(keys, user_id, encrypted, body.code, counter, last_counter)
+    if matched is None:
+        return None
+
+    token = issue_session(conn, user_id, _LIFETIME)
+    if token is None:
+        return None
+    conn.execute(
+        "UPDATE public.native_auth_totp SET last_counter = %s, login_attempts = 0 WHERE user_id = %s",
+        (matched, user_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO public.audit_events (actor_id, action, request_id, result)
+        VALUES (%s, 'auth.native.login', %s, 'allowed')
+        """,
+        (user_id, uuid4()),
+    )
+    return token
+
+
+@router.post("/login", status_code=204, dependencies=[Depends(require_web_origin)])
+def login(body: LoginRequest):
+    if (not body.email.isascii() or not body.email.isprintable()
+            or len(body.password.encode("utf-8")) > 1024):
+        raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
+    keys = totp_keys()
+    if not PASSWORD_SLOT.acquire(blocking=False):
+        raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
+    try:
+        with get_connection() as conn:
+            token = authenticate(conn, body, keys)
+    finally:
+        PASSWORD_SLOT.release()
+    if token is None:
+        raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
+    response = Response(status_code=204, headers=NO_STORE)
+    response.set_cookie(_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
+    return response
+
+
+@router.get("/session")
+def current_session(request: Request, response: Response):
+    token = request.cookies.get(_COOKIE)
+    if not token:
+        raise HTTPException(401, "Sign-in required", headers=NO_STORE)
+    with get_connection() as conn:
+        user_id = session_user_id(conn, token)
+    if user_id is None:
+        raise HTTPException(401, "Sign-in required", headers=NO_STORE)
+    response.headers.update(NO_STORE)
+    return {"user_id": user_id}
+
+
+@router.post("/logout", status_code=204, dependencies=[Depends(require_web_origin)])
+def logout(request: Request):
+    token = request.cookies.get(_COOKIE)
+    if token:
+        with get_connection() as conn:
+            revoke_session(conn, token)
+    response = Response(status_code=204, headers=NO_STORE)
+    response.delete_cookie(_COOKIE, **_COOKIE_OPTIONS)
+    return response

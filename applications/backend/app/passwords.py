@@ -1,8 +1,13 @@
 """Password hashing for FinOps-managed credentials."""
 
+from threading import BoundedSemaphore
+
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from argon2.profiles import RFC_9106_LOW_MEMORY
+
+# Bound Argon2 memory across enrollment and login in the same API process.
+PASSWORD_SLOT = BoundedSemaphore(1)
 
 _hasher = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
 

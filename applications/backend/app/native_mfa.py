@@ -67,6 +67,22 @@ def start_setup(conn: Connection, subject: str, keys: MultiFernet) -> dict[str, 
     }
 
 
+def matching_counter(
+    keys: MultiFernet, user_id: int, encrypted: bytes, code: str, counter: int, last_counter: int = -1,
+) -> int | None:
+    try:
+        owner, secret = keys.decrypt(encrypted).decode("ascii").split(":", 1)
+    except (InvalidToken, ValueError):
+        raise HTTPException(503, "Authenticator unavailable", headers=NO_STORE) from None
+    if owner != str(user_id):
+        raise HTTPException(503, "Authenticator unavailable", headers=NO_STORE)
+    otp = pyotp.TOTP(secret)
+    for step in (counter + 1, counter, counter - 1):
+        if step > last_counter and compare_digest(otp.generate_otp(step), code):
+            return step
+    return None
+
+
 def confirm_setup(conn: Connection, subject: str, code: str, keys: MultiFernet) -> bool:
     # Updating the attempt counter locks this factor across API replicas. It is
     # committed even when the code does not match.
@@ -88,28 +104,21 @@ def confirm_setup(conn: Connection, subject: str, code: str, keys: MultiFernet) 
         return False
 
     user_id, encrypted, counter = row
-    try:
-        owner, secret = keys.decrypt(encrypted).decode("ascii").split(":", 1)
-    except (InvalidToken, ValueError):
-        raise HTTPException(503, "Authenticator unavailable", headers=NO_STORE) from None
-    if owner != str(user_id):
-        raise HTTPException(503, "Authenticator unavailable", headers=NO_STORE)
-    otp = pyotp.TOTP(secret)
-    for step in (counter, counter - 1, counter + 1):
-        if compare_digest(otp.generate_otp(step), code):
-            conn.execute(
-                "UPDATE public.native_auth_totp SET last_counter = %s WHERE user_id = %s",
-                (step, user_id),
-            )
-            conn.execute(
-                """
-                INSERT INTO public.audit_events (actor_id, action, request_id, result)
-                VALUES (%s, 'auth.native.totp.enable', %s, 'allowed')
-                """,
-                (user_id, uuid4()),
-            )
-            return True
-    return False
+    matched = matching_counter(keys, user_id, encrypted, code, counter)
+    if matched is None:
+        return False
+    conn.execute(
+        "UPDATE public.native_auth_totp SET last_counter = %s WHERE user_id = %s",
+        (matched, user_id),
+    )
+    conn.execute(
+        """
+        INSERT INTO public.audit_events (actor_id, action, request_id, result)
+        VALUES (%s, 'auth.native.totp.enable', %s, 'allowed')
+        """,
+        (user_id, uuid4()),
+    )
+    return True
 
 
 class Confirmation(BaseModel):

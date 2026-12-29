@@ -1,7 +1,6 @@
 """Enroll existing Keycloak profiles that already have a verified email."""
 
 import os
-from threading import BoundedSemaphore
 from typing import Any
 from uuid import uuid4
 
@@ -13,7 +12,7 @@ from app.administration import recent_mfa
 from app.auth import verify_access_token
 from app.database import get_connection
 from app.link import PrivateRoute, web
-from app.passwords import hash_password
+from app.passwords import PASSWORD_SLOT, hash_password
 
 
 class EnrollmentUnavailable(ValueError):
@@ -77,7 +76,6 @@ def enroll_from_keycloak(conn: Connection, claims: dict[str, Any], password: str
 
 
 NO_STORE = {"Cache-Control": "no-store"}
-_enrollment_slot = BoundedSemaphore(1)
 
 
 def enrollment_enabled():
@@ -111,7 +109,7 @@ class EnrollmentRequest(BaseModel):
 def enroll(body: EnrollmentRequest, claims: dict[str, Any] = Depends(verify_access_token)):
     migration_mfa_subject(claims)
     # Argon2 uses substantial memory. Allow one enrollment per API process at a time.
-    if not _enrollment_slot.acquire(blocking=False):
+    if not PASSWORD_SLOT.acquire(blocking=False):
         raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
     try:
         with get_connection() as conn:
@@ -121,5 +119,5 @@ def enroll(body: EnrollmentRequest, claims: dict[str, Any] = Depends(verify_acce
     except HTTPException as error:
         raise HTTPException(error.status_code, error.detail, {**(error.headers or {}), **NO_STORE}) from None
     finally:
-        _enrollment_slot.release()
+        PASSWORD_SLOT.release()
     return Response(status_code=204, headers=NO_STORE)
