@@ -39,6 +39,7 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
   const [mode,setMode]=useState<Mode>("create");
   const [editing,setEditing]=useState<Account>();
   const [from,setFrom]=useState(0);
+  const [target,setTarget]=useState(0);
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -67,10 +68,12 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
     read().catch(e=>{if(live){setError(e.message);setItems([])}}).finally(()=>{if(live)setLoading(false)});
     return ()=>{live=false};
   },[archive,refresh,reload]);
-  const available=items.filter(a=>items.some(b=>a.id!==b.id && a.currency===b.currency));
-  const targets=items.filter(a=>a.id!==from && a.currency===items.find(b=>b.id===from)?.currency);
+  const targets=items.filter(a=>a.id!==from);
+  const destination=targets.find(a=>a.id===target) ?? targets[0];
+  const source=items.find(a=>a.id===from);
+  const crossCurrency=Boolean(source && destination && source.currency!==destination.currency);
   function open(next:Mode,item?:Account) {
-    setFormId(v=>v+1);setEditing(item);setMode(next);setFrom(available[0]?.id??0);
+    setFormId(v=>v+1);setEditing(item);setMode(next);setFrom(items[0]?.id??0);setTarget(0);
     setIcon(item && Object.hasOwn(icons,item.icon) ? item.icon : "wallet");setColor(item?.color??colors[0]);
     setError("");setNotice("");key.current=crypto.randomUUID();previous.current="";
     dialog.current?.showModal();
@@ -82,7 +85,8 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
     const field=(n:string)=>String(data.get(n)??"").trim();
     const amount=field("amount").replace(",",".");
     const shared={name:field("name"),icon,color};
-    const body=JSON.stringify(mode==="move"?{from_wallet:from,to_wallet:Number(field("target")),amount}:
+    const body=JSON.stringify(mode==="move"?{from_wallet:from,to_wallet:destination?.id,amount,
+      ...(crossCurrency?{exchange_rate:field("exchange_rate").replace(",",".")}:{})}:
       mode==="edit"?{...shared,version:editing?.version,archived:field("archive")==="on"}:
       {...shared,currency:field("currency"),kind:field("kind"),opening_balance:amount});
     if(previous.current && previous.current!==body)key.current=crypto.randomUUID();
@@ -93,14 +97,14 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
         method:mode==="edit"?"PUT":"POST", body,
         headers:{"Content-Type":"application/json","Idempotency-Key":key.current}
       });
-      dialog.current?.close();setNotice(mode==="move"?"Перевод выполнен":"Счёт сохранён");setReload(v=>v+1);
+      dialog.current?.close();setNotice(mode==="move"?"Перевод выполнен":"Счёт сохранён");setReload(v=>v+1);onRefresh?.();
     } catch(e) {setError(e instanceof Error?e.message:"Не удалось сохранить")}
     finally {pending.current=false;setSaving(false)}
   }
   return <section id="wallets" className="ledger">
     <div className="ledger-head"><h2>Счета</h2>
       <button className="ghost-button" aria-pressed={archive} onClick={()=>{setLoading(true);setNotice("");setArchive(!archive)}}><Archive/>{archive?"К активным":"Архив"}</button>
-      {!archive && !loading && available.length>0 && <button className="ghost-button" onClick={()=>open("move")}><ArrowLeftRight/>Перевести</button>}
+      {!archive && !loading && items.length>1 && <button className="ghost-button" onClick={()=>open("move")}><ArrowLeftRight/>Перевести</button>}
       {!archive && <button className="primary-button" onClick={()=>open("create")}><Plus/>Новый счёт</button>}
       {!archive && <NewEntry accounts={items} categories={categories} loading={loading}
         send={(body,key)=>ledgerRequest("/entries",{method:"POST",body,
@@ -123,13 +127,14 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
         <div className="ledger-head"><h2 id="wallet-title">{mode==="move"?"Между счетами":mode==="edit"?"Изменить счёт":"Новый счёт"}</h2>
         <button type="button" className="ghost-button" disabled={saving} aria-label="Закрыть" onClick={()=>dialog.current?.close()}><X/></button></div>
         {mode==="move"?<>
-          <label>Откуда<select value={from} onChange={e=>setFrom(Number(e.target.value))}>{available.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></label>
-          <label>Куда<select name="target" required>{targets.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+          <label>Откуда<select value={from} onChange={e=>{setFrom(Number(e.target.value));setTarget(0)}}>{items.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></label>
+          <label>Куда<select name="target" required value={destination?.id??""} onChange={e=>setTarget(Number(e.target.value))}>{targets.map(a=><option key={a.id} value={a.id}>{a.name} · {a.currency}</option>)}</select></label>
+          {crossCurrency && source && destination && <label key={source.id+"/"+destination.id}>Курс ({destination.currency} за 1 {source.currency})<input name="exchange_rate" required inputMode="decimal" maxLength={29} pattern="[0-9]+([.,][0-9]{1,12})?"/></label>}
         </>:<>
           <label>Название<input name="name" required maxLength={100} defaultValue={editing?.name}/></label>
           {mode==="create" && <div className="ledger-pair">
             <label>Тип<select name="kind">{Object.entries(kinds).map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
-            <label>Валюта<select name="currency">{["RUB","USD","EUR"].map(c=><option key={c}>{c}</option>)}</select></label>
+            <label>Валюта<select name="currency">{["RUB","USD","EUR","THB","TRY","AED","CNY"].map(c=><option key={c}>{c}</option>)}</select></label>
           </div>}
           <fieldset><legend>Значок</legend>{Object.entries(icons).map(([v,Icon],i)=><button type="button" key={v} aria-pressed={icon===v} aria-label={["Кошелёк","Карта","Купюры","Банк","Копилка","Монеты"][i]} onClick={()=>setIcon(v as keyof typeof icons)}><Icon/></button>)}</fieldset>
           <fieldset><legend>Цвет</legend>{colors.map((c,i)=><button type="button" key={c} aria-pressed={color===c} aria-label={["Мята","Голубой","Персик","Сирень","Роза","Лайм"][i]} onClick={()=>setColor(c)}><span style={{background:c}}/></button>)}</fieldset>

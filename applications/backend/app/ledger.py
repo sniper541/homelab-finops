@@ -1,11 +1,11 @@
 """Shared web and Telegram ledger endpoints. Never accept a client-selected owner."""
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
@@ -21,14 +21,23 @@ Color = Annotated[str, Field(pattern=r"^#[0-9A-Fa-f]{6}$")]
 Icon = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
 Key = Annotated[UUID, Header(alias="Idempotency-Key")]
 
+CURRENCY_MINOR_UNITS = dict(RUB=2, USD=2, EUR=2, THB=2, TRY=2, AED=2, CNY=2)
+
 
 class NewWallet(Payload):
     name: Name
     kind: Literal["cash", "card", "savings", "deposit", "electronic", "custom"]
-    currency: Literal["RUB", "USD", "EUR"]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
     opening_balance: Decimal = Field(default=Decimal("0"), max_digits=16, decimal_places=2)
     icon: Icon = "wallet"
     color: Color = "#18765A"
+
+    @field_validator("currency")
+    @classmethod
+    def supported_currency(cls, currency):
+        if currency not in CURRENCY_MINOR_UNITS:
+            raise ValueError("Unsupported currency")
+        return currency
 
 
 class EditWallet(Payload):
@@ -43,6 +52,7 @@ class Move(Payload):
     from_wallet: int = Field(gt=0, le=2**63-1)
     to_wallet: int = Field(gt=0, le=2**63-1)
     amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2)
+    exchange_rate: Decimal | None = Field(default=None, gt=0, max_digits=28, decimal_places=12)
 
 
 def scoped(db, uid):
@@ -54,8 +64,8 @@ def scoped(db, uid):
 
 def once(cur, uid, action, key, payload, create):
     # Serialize retries even before the first receipt exists.
-    # Preserve pre-tag receipt bytes for requests that leave tags untouched.
-    exclude = {"tags"} if hasattr(payload, "tags") and payload.tags is None else None
+    # Preserve receipt bytes produced before these optional fields were added.
+    exclude = {name for name in ("tags", "exchange_rate") if getattr(payload, name, None) is None}
     digest = sha256(payload.model_dump_json(exclude=exclude).encode()).digest()
     cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                 (f"{uid}/{action}/{key}",))
@@ -89,7 +99,7 @@ def ledger_router(identity):
                   SELECT t.wallet_id, CASE WHEN c.type='income' THEN t.amount ELSE -t.amount END
                   FROM transactions t JOIN categories c ON c.user_id=t.user_id AND c.id=t.category_id
                   WHERE t.user_id=%(uid)s AND t.deleted_at IS NULL AND t.wallet_id IS NOT NULL
-                  UNION ALL SELECT to_wallet, amount FROM transfers WHERE user_id=%(uid)s
+                  UNION ALL SELECT to_wallet, coalesce(to_amount, amount) FROM transfers WHERE user_id=%(uid)s
                   UNION ALL SELECT from_wallet, -amount FROM transfers WHERE user_id=%(uid)s
                 )
                 SELECT currency, count(DISTINCT a.id) AS accounts, sum(amount)::text AS balance
@@ -109,7 +119,7 @@ def ledger_router(identity):
                          SELECT sum(CASE WHEN c.type='income' THEN t.amount ELSE -t.amount END)
                          FROM transactions t JOIN categories c ON c.id=t.category_id AND c.user_id=t.user_id
                          WHERE t.user_id=w.user_id AND t.wallet_id=w.id AND t.deleted_at IS NULL
-                       ),0) + coalesce((SELECT sum(amount) FROM transfers
+                       ),0) + coalesce((SELECT sum(coalesce(to_amount, amount)) FROM transfers
                          WHERE user_id=w.user_id AND to_wallet=w.id),0)
                        - coalesce((SELECT sum(amount) FROM transfers
                          WHERE user_id=w.user_id AND from_wallet=w.id),0))::text AS balance
@@ -159,18 +169,40 @@ def ledger_router(identity):
         with get_connection() as db, scoped(db, uid) as cur:
             def insert():
                 rows = cur.execute("""
-                    SELECT currency FROM wallets WHERE user_id=%s AND id IN (%s,%s)
+                    SELECT id,currency FROM wallets WHERE user_id=%s AND id IN (%s,%s)
                     AND archived_at IS NULL ORDER BY id FOR UPDATE
                 """, (uid,payload.from_wallet,payload.to_wallet)).fetchall()
                 if len(rows) != 2:
                     raise HTTPException(404, "Active wallet not found")
-                if rows[0]["currency"] != rows[1]["currency"]:
-                    raise HTTPException(422, "Currency conversion is not supported")
+                currencies = {row["id"]: row["currency"] for row in rows}
+                source = currencies[payload.from_wallet]
+                target = currencies[payload.to_wallet]
+                rate = payload.exchange_rate
+                if source == target:
+                    if rate is not None:
+                        raise HTTPException(422, "Same-currency transfers do not take a rate")
+                    return cur.execute("""
+                        INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,request_id)
+                        VALUES (%s,%s,%s,%s,%s,%s) RETURNING id
+                    """, (uid,payload.from_wallet,payload.to_wallet,source,
+                          payload.amount,key)).fetchone()["id"]
+                if rate is None:
+                    raise HTTPException(422, "Cross-currency transfers require an exchange rate")
+                if source not in CURRENCY_MINOR_UNITS or target not in CURRENCY_MINOR_UNITS:
+                    raise HTTPException(422, "Unsupported transfer currency")
+                quantum = Decimal(1).scaleb(-CURRENCY_MINOR_UNITS[target])
+                with localcontext() as context:
+                    context.prec = 48
+                    credited = (payload.amount * rate).quantize(quantum, rounding=ROUND_HALF_UP)
+                if not 0 < credited < 10**16:
+                    raise HTTPException(422, "Credited amount is out of range")
                 return cur.execute("""
-                    INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,request_id)
-                    VALUES (%s,%s,%s,%s,%s,%s) RETURNING id
-                """, (uid,payload.from_wallet,payload.to_wallet,rows[0]["currency"],
-                      payload.amount,key)).fetchone()["id"]
+                    INSERT INTO transfers(user_id,from_wallet,to_wallet,currency,amount,request_id,
+                                          to_currency,to_amount,exchange_rate,rate_observed_at,rate_source,rate_manual)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,statement_timestamp(),'manual',true)
+                    RETURNING id
+                """, (uid,payload.from_wallet,payload.to_wallet,source,payload.amount,key,
+                      target,credited,rate)).fetchone()["id"]
             return once(cur, uid, "transfer", key, payload, insert)
 
     return router

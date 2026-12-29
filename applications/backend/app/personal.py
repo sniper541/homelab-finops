@@ -28,7 +28,10 @@ _QUERIES = {
                              ON (g.id,g.user_id)=(tt.tag_id,tt.user_id)
                              WHERE tt.user_id=t.user_id AND tt.transaction_id=t.id ORDER BY g.name) AS tags
                        FROM transactions t WHERE user_id = %s ORDER BY id""",
-    "transfers": """SELECT id, from_wallet, to_wallet, amount::text AS amount, currency, occurred_at
+    "transfers": """SELECT id, from_wallet, to_wallet, amount::text AS amount, currency, occurred_at,
+                           coalesce(to_amount, amount)::text AS to_amount,
+                           credit_currency AS to_currency, exchange_rate::text AS exchange_rate,
+                           rate_observed_at, rate_source, rate_manual
                     FROM transfers WHERE user_id = %s ORDER BY id""",
 }
 

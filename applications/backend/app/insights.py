@@ -120,7 +120,7 @@ def balances(db, uid, zone, lower, upper, step, criteria):
             WHERE t.user_id=%(uid)s AND t.deleted_at IS NULL AND t.wallet_id IS NOT NULL
               AND t.occurred_at < %(upper)s::timestamptz
             UNION ALL
-            SELECT to_wallet,occurred_at,amount FROM transfers
+            SELECT to_wallet,occurred_at,coalesce(to_amount,amount) FROM transfers
             WHERE user_id=%(uid)s AND occurred_at < %(upper)s::timestamptz
             UNION ALL
             SELECT from_wallet,occurred_at,-amount FROM transfers

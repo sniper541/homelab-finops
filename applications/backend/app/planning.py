@@ -96,7 +96,7 @@ def overview(uid, month, response):
                     w.opening_balance + coalesce((SELECT sum(CASE WHEN c.type='income' THEN t.amount ELSE -t.amount END)
                        FROM transactions t JOIN categories c ON (c.id,c.user_id)=(t.category_id,t.user_id)
                        WHERE t.user_id=g.user_id AND t.wallet_id=g.wallet_id AND t.deleted_at IS NULL),0)
-                    + coalesce((SELECT sum(amount) FROM transfers WHERE user_id=g.user_id AND to_wallet=g.wallet_id),0)
+                    + coalesce((SELECT sum(coalesce(to_amount, amount)) FROM transfers WHERE user_id=g.user_id AND to_wallet=g.wallet_id),0)
                     - coalesce((SELECT sum(amount) FROM transfers WHERE user_id=g.user_id AND from_wallet=g.wallet_id),0)
                     AS balance
                 FROM savings_goals g JOIN wallets w ON w.user_id=g.user_id AND w.id=g.wallet_id
