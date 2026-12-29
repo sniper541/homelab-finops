@@ -106,6 +106,8 @@ spec:
                   optional: true
             - name: FINOPS_NATIVE_PASSWORD_ONLY
               value: "enabled"
+            - name: FINOPS_ADMIN_PASSWORD_ONLY
+              value: "enabled"
             - name: FINOPS_NATIVE_LOGIN
               valueFrom:
                 secretKeyRef:

@@ -58,6 +58,22 @@ async def test_owner_summary(client,users,issue_token,tmp_path,monkeypatch):
     with get_connection() as db:
         assert db.execute("""SELECT count(*) FROM audit_events WHERE actor_id=%s AND action='admin.summary'
                              AND result='allowed'""",(users[0]["id"],)).fetchone()[0]==1
+    with monkeypatch.context() as mode:
+        mode.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+        fresh_password = session(acr="1", amr=["pwd"])
+        assert (await client.get("/admin/session-check", headers=fresh_password)).json() == {
+            "recent_mfa": False, "code_required": False, "recent_password": True,
+        }
+        assert (await client.get(url, headers=fresh_password)).status_code == 200
+        for headers in (
+            session(role="user", acr="1", amr=["pwd"]),
+            session(acr="1", amr=["pwd"], auth_time=now-310),
+            session(acr="1", amr=["otp"]),
+            session(acr="1", amr=["pwd"], act={}),
+        ):
+            assert (await client.get(url, headers=headers)).status_code == 403
+    assert (await client.get(url, headers=fresh_password)).status_code == 403
+    with get_connection() as db:
         db.execute("UPDATE users SET telegram_id=NULL WHERE id=%s",(users[0]["id"],))
     assert (await client.get(url,headers=owner)).status_code==403
     assert (await client.get("/admin/pair",headers=owner)).status_code==403

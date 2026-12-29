@@ -24,12 +24,25 @@ def pair_code(sub, telegram_id):
     return sha256(f"finops-owner-v1|{KEYCLOAK_ISSUER}|{sub}|{telegram_id}".encode()).hexdigest()
 
 
-def recent_mfa(claims):
+def recent_password(claims):
     methods = claims.get("amr")
     when = claims.get("auth_time")
-    return (claims.get("acr") == "2" and isinstance(methods, list)
-            and "pwd" in methods and "otp" in methods
+    return (isinstance(methods, list) and "pwd" in methods
             and type(when) is int and 0 <= time()-when <= 300)
+
+
+def recent_mfa(claims):
+    return recent_password(claims) and claims.get("acr") == "2" and "otp" in claims["amr"]
+
+
+def admin_password_only_enabled():
+    return os.getenv("FINOPS_ADMIN_PASSWORD_ONLY") == "enabled"
+
+
+def recent_admin_login(claims):
+    if admin_password_only_enabled():
+        return recent_password(claims)
+    return recent_mfa(claims)
 
 
 @router.get("/session-check")
@@ -37,7 +50,10 @@ def session_check(response: Response, claims=Depends(verify_access_token), user=
     if claims.get("azp") != "finops-web" or "act" in claims or not user["telegram_id"]:
         raise HTTPException(403,"Linked web session required")
     response.headers["Cache-Control"] = "private, no-store"
-    return {"recent_mfa": recent_mfa(claims)}
+    result = {"recent_mfa": recent_mfa(claims)}
+    if admin_password_only_enabled():
+        result.update(code_required=False, recent_password=recent_password(claims))
+    return result
 
 
 def may_read_owner_admin(claims, user):
@@ -49,7 +65,7 @@ def may_read_owner_admin(claims, user):
     roles = client.get("roles") if isinstance(client, dict) else None
     if not isinstance(roles, list) or "finops-owner" not in roles or "telegram-bot" in roles:
         return False
-    if not recent_mfa(claims):
+    if not recent_admin_login(claims):
         return False
     try:
         approved = OWNER_PIN.read_bytes().strip()

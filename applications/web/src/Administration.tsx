@@ -63,6 +63,7 @@ export default function Administration(){
   const [audit,setAudit]=useState<AuditPage>();
   const [health,setHealth]=useState<IntegrationStatus>();
   const [failed,fail]=useState(false);
+  const [codeRequired,setCodeRequired]=useState(true);
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
@@ -82,7 +83,11 @@ export default function Administration(){
       const path="/admin/"+target+(target==="audit"?`?limit=50${beforeId?`&before_id=${beforeId}`:""}`:"");
       const result=await ledgerRequest(path,{signal:controller.signal});
       if(controller.signal.aborted)return;
-      if(target==="session-check")verify(result.recent_mfa===true);
+      if(target==="session-check"){
+        const passwordOnly=result.code_required===false;
+        setCodeRequired(!passwordOnly);
+        verify(passwordOnly?result.recent_password===true:result.recent_mfa===true);
+      }
       else if(target==="summary")setCounts(result);
       else if(target==="audit")setAudit(result);
       else if(target==="status")setHealth(result);
@@ -93,17 +98,25 @@ export default function Administration(){
   }
   return <details onToggle={e=>{
     if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);verify(undefined);fail(false)}
+    else void request("session-check");
   }}>
     <summary>Проверка привязки</summary>
     <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
     {code||counts||audit||health?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
-      <p>Для нового подтверждения нажмите кнопку ниже, войдите с паролем и одноразовым кодом, затем проверьте результат после возврата.</p>
-      <button type="button" className="ghost-button" onClick={()=>{fail(false);void keycloak.login({prompt:"login",maxAge:0,acr:{values:["2"],essential:true}}).catch(()=>fail(true))}}>Войти с подтверждением MFA</button>
+      <p>{codeRequired
+        ?"Для нового подтверждения войдите с паролем и одноразовым кодом."
+        :"Для нового подтверждения войдите со своим паролем."}</p>
+      <button type="button" className="ghost-button" onClick={()=>{
+        fail(false);
+        const stepUp=codeRequired?{acr:{values:["2"],essential:true}}:{};
+        void keycloak.login({prompt:"login",maxAge:0,...stepUp}).catch(()=>fail(true));
+      }}>{codeRequired?"Войти с подтверждением MFA":"Повторно войти по паролю"}</button>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified
-        ?"На момент проверки подтверждены пароль и одноразовый код. Права доступа проверяются отдельно."
-        :"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."}</p>}
+        ?"Свежий вход подтверждён. Права доступа проверяются отдельно."
+        :codeRequired?"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."
+        :"Для административного доступа нужен свежий вход с паролем."}</p>}
       {keycloak.hasResourceRole?.("finops-owner","finops-api") && <><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button><button type="button" className="ghost-button"

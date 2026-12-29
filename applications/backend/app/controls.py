@@ -28,7 +28,7 @@ class Change(BaseModel):
 def operator(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     sid = claims.get("sid")
-    if (claims.get("azp") != "finops-web" or "act" in claims or not admin.recent_mfa(claims)
+    if (claims.get("azp") != "finops-web" or "act" in claims or not admin.recent_admin_login(claims)
             or not isinstance(sid, str) or not sid or not user["telegram_id"]
             or claims.get("sub") != str(user["keycloak_sub"])):
         raise HTTPException(403, DENIED)
@@ -53,7 +53,7 @@ def authorize(db, actor, write=False):
     row = db.execute("""SELECT id FROM users WHERE id=%s AND keycloak_sub=%s
                         AND telegram_id=%s AND is_active FOR SHARE""",
                      (user["id"], claims["sub"], user["telegram_id"])).fetchone()
-    if not row or not state or not admin.recent_mfa(claims):
+    if not row or not state or not admin.recent_admin_login(claims):
         raise HTTPException(403, DENIED)
     if admin.may_read_owner_admin(claims, user):
         return "owner", state
