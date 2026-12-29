@@ -135,3 +135,42 @@ async def test_password_only_mode_is_explicit_and_sessions_stop_on_rollback(clie
     monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
     assert (await client.get("/wallets/totals", headers=_ORIGIN)).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_native_owner_needs_role_pin_fresh_session_and_origin(
+    client, login_data, users, monkeypatch, tmp_path,
+):
+    from hashlib import sha256
+    from app import administration as admin
+
+    user_id, _ = login_data
+    monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
+    monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+    pin = tmp_path / "finops-owner.sha256"
+    monkeypatch.setattr(admin, "OWNER_PIN", pin)
+    sub = users[0]["sub"]
+    pin.write_text(admin.pair_code(sub, users[0]["telegram_id"]))
+    login = await client.post(f"{_ROOT}/login", headers=_ORIGIN,
+                              json={"email": _EMAIL, "password": _PASSWORD})
+    assert login.status_code == 204
+    url = "/admin/summary"
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 403
+    binding = tmp_path / "native-owner.sha256"
+    binding.write_text(sha256(f"finops-role-owner-v1|{user_id}|{sub}".encode()).hexdigest())
+    assert (await client.get(url, headers={"Origin": "https://wrong.invalid"})).status_code == 403
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 200
+    assert (await client.get("/admin/session-check", headers=_ORIGIN)).json()["owner"] is True
+    assert (await client.get("/admin/audit", headers=_ORIGIN)).status_code == 200
+    pin.write_text("invalid")
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 403
+    pin.write_text(admin.pair_code(sub, users[0]["telegram_id"]))
+    monkeypatch.delenv("FINOPS_ADMIN_PASSWORD_ONLY")
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 403
+    monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+    with get_connection() as conn:
+        conn.execute("UPDATE native_auth_sessions SET issued_at=now()-interval '6 minutes' WHERE user_id=%s",
+                     (user_id,))
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 403
+    assert (await client.post(f"{_ROOT}/logout", headers=_ORIGIN)).status_code == 204
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 401

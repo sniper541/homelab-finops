@@ -103,7 +103,7 @@ grafana.ini:
     secret_key: $__file{/etc/finops/credentials/secret-key}
     content_security_policy: true
   auth:
-    disable_login_form: true
+    disable_login_form: false
     oauth_auto_login: true
     signout_redirect_url: https://auth.sniper541.com/realms/finops/protocol/openid-connect/logout?client_id=grafana&post_logout_redirect_uri=https%3A%2F%2Fgrafana.sniper541.com%2Flogin%3FdisableAutoLogin%3Dtrue
   auth.basic:

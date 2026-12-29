@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verify_access_token
+from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verify_browser_access
 from app.database import get_connection
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
@@ -45,14 +45,40 @@ def recent_admin_login(claims):
     return recent_mfa(claims)
 
 
+def admin_identity(claims=Depends(verify_browser_access), user=Depends(get_current_user)):
+    if "native_user_id" not in claims:
+        return claims
+    if claims["native_user_id"] != user["id"] or not user["keycloak_sub"]:
+        raise HTTPException(403, "Linked profile required")
+    return {**claims, "sub": str(user["keycloak_sub"])}
+
+
+def has_owner_role(claims, user):
+    if "native_user_id" in claims:
+        if claims["native_user_id"] != user["id"]:
+            return False
+        try:
+            binding = OWNER_PIN.with_name("native-owner.sha256").read_bytes().strip()
+        except OSError:
+            return False
+        expected = sha256(f"finops-role-owner-v1|{user['id']}|{user['keycloak_sub']}".encode())
+        return compare_digest(binding, expected.hexdigest().encode())
+    access = claims.get("resource_access")
+    client = access.get(KEYCLOAK_AUDIENCE) if isinstance(access, dict) else None
+    roles = client.get("roles") if isinstance(client, dict) else None
+    return isinstance(roles, list) and "finops-owner" in roles and "telegram-bot" not in roles
+
+
 @router.get("/session-check")
-def session_check(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+def session_check(response: Response, claims=Depends(admin_identity), user=Depends(get_current_user)):
     if claims.get("azp") != "finops-web" or "act" in claims or not user["telegram_id"]:
         raise HTTPException(403,"Linked web session required")
     response.headers["Cache-Control"] = "private, no-store"
     result = {"recent_mfa": recent_mfa(claims)}
     if admin_password_only_enabled():
         result.update(code_required=False, recent_password=recent_password(claims))
+    if "native_user_id" in claims:
+        result["owner"] = may_read_owner_admin(claims, user)
     return result
 
 
@@ -60,12 +86,7 @@ def may_read_owner_admin(claims, user):
     if (claims.get("azp") != "finops-web" or claims.get("sub") != str(user["keycloak_sub"])
             or not user["telegram_id"] or "act" in claims):
         return False
-    access = claims.get("resource_access")
-    client = access.get(KEYCLOAK_AUDIENCE) if isinstance(access, dict) else None
-    roles = client.get("roles") if isinstance(client, dict) else None
-    if not isinstance(roles, list) or "finops-owner" not in roles or "telegram-bot" in roles:
-        return False
-    if not recent_admin_login(claims):
+    if not recent_admin_login(claims) or not has_owner_role(claims, user):
         return False
     try:
         approved = OWNER_PIN.read_bytes().strip()
@@ -96,7 +117,7 @@ def integration_state(value):
 
 
 @router.get("/status")
-def status(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+def status(response: Response, claims=Depends(admin_identity), user=Depends(get_current_user)):
     deny = HTTPException(403, "Access denied", headers={"Cache-Control": "private, no-store"})
     if not may_read_owner_admin(claims, user):
         raise deny
@@ -133,7 +154,7 @@ def status(response: Response, claims=Depends(verify_access_token), user=Depends
 
 
 @router.get("/summary")
-def summary(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+def summary(response: Response, claims=Depends(admin_identity), user=Depends(get_current_user)):
     deny = HTTPException(403,"Access denied",headers={"Cache-Control":"private, no-store"})
     if not may_read_owner_admin(claims,user):
         raise deny
@@ -171,7 +192,7 @@ def summary(response: Response, claims=Depends(verify_access_token), user=Depend
 @router.get("/audit")
 def audit_log(response: Response, limit: int = Query(default=50, ge=1, le=100),
               before_id: int | None = Query(default=None, ge=1),
-              claims=Depends(verify_access_token), user=Depends(get_current_user)):
+              claims=Depends(admin_identity), user=Depends(get_current_user)):
     deny = HTTPException(403, "Access denied", headers={"Cache-Control": "private, no-store"})
     if not may_read_owner_admin(claims, user):
         raise deny
@@ -198,7 +219,7 @@ def audit_log(response: Response, limit: int = Query(default=50, ge=1, le=100),
             "has_more": has_more}
 
 @router.get("/pair")
-def pair(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+def pair(response: Response, claims=Depends(admin_identity), user=Depends(get_current_user)):
     if claims.get("azp") != "finops-web" or not user["telegram_id"] or "act" in claims:
         raise HTTPException(403,"Linked web session required")
     response.headers["Cache-Control"] = "private, no-store"

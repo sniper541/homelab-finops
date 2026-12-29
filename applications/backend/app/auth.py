@@ -1,4 +1,5 @@
 import os
+from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from app.database import get_connection
 from app.profile_limits import profile_requests
 from app.metrics import BOT_API_REQUESTS
 from app.bot_identity import require_polling_identity
-from app.native_sessions import login_enabled_for_browser, SESSION_COOKIE, require_web_origin, session_user_id
+from app.native_sessions import login_enabled_for_browser, SESSION_COOKIE, require_web_origin, session_identity
 
 
 KEYCLOAK_ISSUER = os.getenv(
@@ -98,10 +99,17 @@ def verify_browser_access(
     if request.method not in {"GET", "HEAD"} or "origin" in request.headers:
         require_web_origin(request)
     with get_connection() as conn:
-        user_id = session_user_id(conn, token)
-    if user_id is None:
+        identity = session_identity(conn, token)
+    if identity is None:
         raise HTTPException(401, "Sign-in required", headers={"Cache-Control": "private, no-store"})
-    return {"azp": "finops-web", "native_user_id": user_id}
+    user_id, issued_at = identity
+    password_only = token.startswith("p.")
+    return {
+        "azp": "finops-web", "native_user_id": user_id, "auth_time": issued_at,
+        "sid": sha256(("admin-session:" + token).encode()).hexdigest(),
+        "amr": ["pwd"] if password_only else ["pwd", "otp"],
+        "acr": "1" if password_only else "2",
+    }
 
 
 def realm_roles(payload: dict[str, Any]) -> frozenset[str]:

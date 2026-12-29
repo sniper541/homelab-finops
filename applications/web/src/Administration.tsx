@@ -1,6 +1,7 @@
 import Controls from "./Controls";
 import {useEffect,useRef,useState} from "react";
-import {keycloak} from "./auth";
+import {keycloak, logout} from "./auth";
+import {nativeMode} from "./nativeAuth";
 import {ledgerRequest} from "./Wallets";
 
 type Counts={users:number;enabled:number;new_7d:number;transactions:number;dau:number;wau:number;mau:number;
@@ -30,7 +31,7 @@ function InfrastructureLinks(){
   const services=[
     {label:"Grafana",href:"https://grafana.sniper541.com/"},
     {label:"Argo CD",href:"https://argocd.sniper541.com/"},
-    {label:"Keycloak",href:"https://auth.sniper541.com/realms/finops/account/"},
+
   ];
   return <section aria-label="Инфраструктурные сервисы">
     <h3>Инфраструктурные сервисы</h3>
@@ -65,12 +66,14 @@ export default function Administration(){
   const [failed,fail]=useState(false);
   const [codeRequired,setCodeRequired]=useState(true);
   const [verified,verify]=useState<boolean>();
+  const [nativeOwner,setNativeOwner]=useState(false);
+  const owner=nativeMode ? nativeOwner : keycloak.hasResourceRole?.("finops-owner","finops-api");
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
   useEffect(()=>{
     if(!code&&!counts&&!audit&&!health&&verified===undefined)return;
-    const hide=()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);verify(undefined)};
+    const hide=()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);setNativeOwner(false);verify(undefined)};
     const timer=setTimeout(hide,120000);
     window.addEventListener("pagehide",hide);
     return ()=>{clearTimeout(timer);window.removeEventListener("pagehide",hide)};
@@ -85,6 +88,7 @@ export default function Administration(){
       if(controller.signal.aborted)return;
       if(target==="session-check"){
         const passwordOnly=result.code_required===false;
+        setNativeOwner(result.owner===true);
         setCodeRequired(!passwordOnly);
         verify(passwordOnly?result.recent_password===true:result.recent_mfa===true);
       }
@@ -97,11 +101,11 @@ export default function Administration(){
     finally { if(!controller.signal.aborted)wait(false) }
   }
   return <details onToggle={e=>{
-    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);verify(undefined);fail(false)}
+    if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);setNativeOwner(false);verify(undefined);fail(false)}
     else void request("session-check");
   }}>
     <summary>Проверка привязки</summary>
-    <p>Код относится к текущему профилю Keycloak и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
+    <p>Код относится к текущему профилю FinOps и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
     {code||counts||audit||health?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
       <p>{codeRequired
@@ -109,6 +113,10 @@ export default function Administration(){
         :"Для нового подтверждения войдите со своим паролем."}</p>
       <button type="button" className="ghost-button" onClick={()=>{
         fail(false);
+        if(nativeMode){
+          void logout().then(()=>window.location.replace("/native-login")).catch(()=>fail(true));
+          return;
+        }
         const stepUp=codeRequired?{acr:{values:["2"],essential:true}}:{};
         void keycloak.login({prompt:"login",maxAge:0,...stepUp}).catch(()=>fail(true));
       }}>{codeRequired?"Войти с подтверждением MFA":"Повторно войти по паролю"}</button>
@@ -117,12 +125,12 @@ export default function Administration(){
         ?"Свежий вход подтверждён. Права доступа проверяются отдельно."
         :codeRequired?"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."
         :"Для административного доступа нужен свежий вход с паролем."}</p>}
-      {keycloak.hasResourceRole?.("finops-owner","finops-api") && <><button type="button" className="ghost-button"
+      {owner && <><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("summary")}>Открыть сводку</button><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("audit")}>Открыть журнал аудита</button><button type="button" className="ghost-button"
         disabled={busy} onClick={()=>request("status")}>Открыть состояние интеграций</button></>}
     </>}
-    {keycloak.hasResourceRole?.("finops-owner","finops-api") && <InfrastructureLinks/>}
+    {owner && <InfrastructureLinks/>}
     {verified===true && <Controls/>}
     {code && <p>Код скроется через две минуты.<br/><code style={{overflowWrap:"anywhere",userSelect:"all"}}>{code}</code></p>}
     {counts && <Counters data={counts}/>}

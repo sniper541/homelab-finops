@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import administration as admin
-from app.auth import get_current_user, verify_access_token
+from app.auth import get_current_user
 from app.database import get_connection
 from app.link import PrivateRoute
 
@@ -25,7 +25,7 @@ class Change(BaseModel):
     proof: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{32}$", repr=False)
 
 
-def operator(response: Response, claims=Depends(verify_access_token), user=Depends(get_current_user)):
+def operator(response: Response, claims=Depends(admin.admin_identity), user=Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     sid = claims.get("sid")
     if (claims.get("azp") != "finops-web" or "act" in claims or not admin.recent_admin_login(claims)

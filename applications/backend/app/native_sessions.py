@@ -50,14 +50,14 @@ def issue_session(
     return token if result.rowcount == 1 else None
 
 
-def session_user_id(conn: Connection, token: str) -> int | None:
+def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
     """Resolve a live session to the existing FinOps user ID."""
     if not _TOKEN_PATTERN.fullmatch(token) or (token.startswith("p.") and not password_only_enabled()):
         return None
 
     row = conn.execute(
         """
-        SELECT u.id
+        SELECT u.id, floor(extract(epoch FROM s.issued_at))::bigint
         FROM public.native_auth_sessions AS s
         JOIN public.users AS u ON u.id = s.user_id AND u.is_active
         JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
@@ -66,7 +66,12 @@ def session_user_id(conn: Connection, token: str) -> int | None:
         """,
         (sha256(token.encode("ascii")).digest(),),
     ).fetchone()
-    return row[0] if row is not None else None
+    return row
+
+
+def session_user_id(conn: Connection, token: str) -> int | None:
+    identity = session_identity(conn, token)
+    return identity[0] if identity else None
 
 
 def revoke_session(conn: Connection, token: str) -> bool:

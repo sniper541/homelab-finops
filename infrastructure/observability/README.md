@@ -10,8 +10,9 @@ application manifests in `../argocd`.
 
 Grafana uses the `grafana` confidential Keycloak client in realm `finops`.
 The callback is `/login/generic_oauth`; code flow requires PKCE S256.
-Refresh tokens and automatic SSO login are enabled. Local login, Basic Auth,
-anonymous access and initial local administrator creation are disabled.
+Refresh tokens and automatic SSO login are enabled. During migration, use /login?disableAutoLogin=true for the local login form.
+Basic Auth, anonymous access and initial local administrator creation are disabled.
+Verify local administrator access and dashboard permissions before removing OAuth.
 The `grafana_roles` claim maps the explicitly assigned realm role
 `grafana-admin` to GrafanaAdmin. Other authenticated users receive Viewer.
 `mikhail` has the administrator role. Role synchronization remains enabled.
