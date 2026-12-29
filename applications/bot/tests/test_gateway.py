@@ -130,7 +130,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         client=AsyncMock()
         client.__aenter__.return_value=client
         client.request.return_value=httpx.Response(200,json={},request=httpx.Request("POST","https://example.invalid"))
-        with patch.object(main,"access_token",AsyncMock(return_value="test")),patch.object(main.httpx,"AsyncClient",return_value=client):
+        with patch.object(main,"authorization",AsyncMock(return_value="Bearer test")),patch.object(main.httpx,"AsyncClient",return_value=client):
             for i in [3,3,4]:
                 await main.api_request("POST","/transactions",telegram_id=123,update_id=i)
         keys=[c.kwargs["headers"]["Idempotency-Key"] for c in client.request.await_args_list]

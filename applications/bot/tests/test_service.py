@@ -22,7 +22,7 @@ class BotIdentityTests(unittest.IsolatedAsyncioTestCase):
         client=AsyncMock()
         client.__aenter__.return_value=client
         client.request.return_value=response
-        with patch.object(main,'access_token',AsyncMock(return_value='test-service-token')), patch.object(main.httpx,'AsyncClient',return_value=client):
+        with patch.object(main,'authorization',AsyncMock(return_value='Bearer test-service-token')), patch.object(main.httpx,'AsyncClient',return_value=client):
             await main.api_request('GET','/categories',telegram_id=123456)
         call=client.request.call_args
         self.assertTrue(call.args[1].endswith('/bot/categories'))

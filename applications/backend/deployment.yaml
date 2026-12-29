@@ -37,6 +37,18 @@ spec:
           secret:
             secretName: finops-api-postgres-credentials
             defaultMode: 0440
+        - name: token-review
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -63,6 +75,9 @@ spec:
               containerPort: 9001
 
           volumeMounts:
+            - name: token-review
+              mountPath: /run/finops/token-review
+              readOnly: true
             - name: owner-pin
               mountPath: /etc/finops/owner
               readOnly: true
@@ -75,6 +90,8 @@ spec:
                 name: finops-api-config
 
           env:
+            - name: FINOPS_BOT_KUBERNETES_AUTH
+              value: "enabled"
             - name: FINOPS_TOTP_KEYS
               valueFrom:
                 secretKeyRef:

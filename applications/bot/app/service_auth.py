@@ -1,7 +1,8 @@
-"""OAuth client credentials for the trusted Telegram polling service."""
+"""Service credentials for the trusted Telegram polling service."""
 import asyncio
 import os
 import time
+from pathlib import Path
 
 import httpx
 
@@ -26,3 +27,11 @@ async def access_token():
         _token = result["access_token"]
         _expires = time.monotonic() + max(0, int(result["expires_in"]) - 30)
         return _token
+
+async def authorization() -> str:
+    if os.getenv("FINOPS_BOT_KUBERNETES_AUTH") == "enabled":
+        token = Path("/run/finops-bot-identity/token").read_text().strip()
+        if not token:
+            raise RuntimeError("Bot identity token unavailable")
+        return f"Kubernetes {token}"
+    return f"Bearer {await access_token()}"

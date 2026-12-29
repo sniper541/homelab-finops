@@ -30,6 +30,15 @@ spec:
             medium: Memory
             sizeLimit: 1Mi
 
+        - name: bot-identity
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  audience: finops-bot-api
+                  expirationSeconds: 600
+                  path: token
+
       securityContext:
         runAsNonRoot: true
         fsGroup: 10001
@@ -49,9 +58,14 @@ spec:
               exec python app/main.py
 
           volumeMounts:
+            - name: bot-identity
+              mountPath: /run/finops-bot-identity
+              readOnly: true
             - name: health
               mountPath: /run/finops
           env:
+            - name: FINOPS_BOT_KUBERNETES_AUTH
+              value: "disabled"
             - name: TELEGRAM_PROXY_SECRET
               valueFrom:
                 secretKeyRef:

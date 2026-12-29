@@ -7,7 +7,7 @@ import re
 from decimal import Decimal
 
 import httpx
-from service_auth import access_token
+from service_auth import authorization
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import TelegramError
 from telegram.ext import (
@@ -84,8 +84,7 @@ def main_menu():
 
 
 async def api_request(method: str, path: str, *, telegram_id: int | None = None, update_id=None, **kwargs):
-    token = await access_token()
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {"Authorization": await authorization()}
     if telegram_id is not None:
         headers["X-Telegram-User-ID"] = str(telegram_id)
     if update_id is not None:
