@@ -6,13 +6,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool
 
-from app.auth import get_current_user, verify_access_token
+from app.auth import get_current_user, verify_browser_access
 from app.currencies import Currency
 from app.database import get_connection
 from app.ledger import Key, scoped
 
 
-def browser(response: Response, payload=Depends(verify_access_token)):
+def browser(response: Response, payload=Depends(verify_browser_access)):
     response.headers["Cache-Control"] = "private, no-store"
     if payload.get("azp") != "finops-web":
         raise HTTPException(403, "Web session required")

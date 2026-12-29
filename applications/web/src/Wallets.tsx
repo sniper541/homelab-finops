@@ -1,3 +1,4 @@
+import { bearerHeader, browserCredentials } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Wallet, CreditCard, Banknote, Landmark, PiggyBank, Coins, Pencil, Plus, ArrowLeftRight, X, Archive } from "lucide-react";
@@ -21,8 +22,8 @@ export function moneyText(value:string, currency:string) {
 
 export async function ledgerRequest(path:string, options:RequestInit={}) {
   const token=await getAccessToken();
-  const response=await fetch(base+path,{...options,redirect:"error",credentials:"omit",cache:"no-store",headers:{
-    ...options.headers, Authorization:"Bearer "+token, Accept:"application/json"
+  const response=await fetch(base+path,{...options,redirect:"error",credentials:browserCredentials(),cache:"no-store",headers:{
+    ...options.headers, ...bearerHeader(token), Accept:"application/json"
   }});
   if(path==="/entries" && response.status===404)throw new Error("Счёт или категория недоступны. Обновите страницу.");
   if(!response.ok) throw new Error(response.status===409 ? "Данные изменились или название уже занято. Обновите список." :

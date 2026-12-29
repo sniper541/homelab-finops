@@ -1,5 +1,5 @@
 import {Announcement} from "./Controls";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ArrowRight,
@@ -31,6 +31,9 @@ import CategoryLibrary from "./CategoryLibrary";
 import Planning from "./Planning";
 import CsvImport from "./CsvImport";
 import AuthScreen from "./AuthScreen";
+import NativeLogin from "./NativeLogin";
+import NativeEnrollment from "./NativeEnrollment";
+import { nativeMode } from "./nativeAuth";
 import {
   type Category,
   type Transaction
@@ -104,6 +107,7 @@ function Dashboard({
             <CalendarDays aria-hidden="true" />
             Планы и лимиты
           </a>
+          {!nativeMode && <>
           <a href={profileUrl} target="_blank" rel="noopener noreferrer" title="Открыть профиль Keycloak в новой вкладке">
             <UserRound aria-hidden="true" />
             Профиль
@@ -112,6 +116,7 @@ function Dashboard({
             <MonitorSmartphone aria-hidden="true" />
             Устройства
           </a>
+          </>}
         </nav>
 
         <div className="bot-card">
@@ -209,6 +214,7 @@ function Dashboard({
         </section>
         <PersonalData />
         <ProfileSettings onRefresh={onRefresh} />
+        {import.meta.env.VITE_NATIVE_LOGIN_PILOT === "enabled" && !nativeMode && <NativeEnrollment />}
       </section>
     </main>
   );
@@ -221,12 +227,17 @@ export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(keycloak.authenticated));
   const [message, setMessage] = useState("");
 
+  const acceptNativeSession = useCallback(() => {
+    setMessage("");
+    setIsAuthenticated(true);
+  }, []);
+
   async function refreshDashboard() {
     setIsLoading(true);
     setMessage("");
     try {
       const nextDashboard = await getDashboardData();
-      if (keycloak.authenticated) setDashboard(nextDashboard);
+      if (nativeMode || keycloak.authenticated) setDashboard(nextDashboard);
     } catch (error) {
       setDashboard(defaultState);
       setMessage(error instanceof Error ? error.message : "Не удалось загрузить данные.");
@@ -238,7 +249,13 @@ export default function App() {
   }
 
   async function handleLogout() {
-    try { await logout(); }
+    try {
+      await logout();
+      if (nativeMode) {
+        setIsAuthenticated(false);
+        setDashboard(defaultState);
+      }
+    }
     catch { setMessage("Не удалось завершить сессию. Попробуйте выйти ещё раз."); }
   }
 
@@ -252,7 +269,9 @@ export default function App() {
     return () => { keycloak.onAuthLogout = undefined; };
   }, [isAuthenticated]);
 
-  if (!isAuthenticated) return <AuthScreen message={message} />;
+  if (!isAuthenticated) return nativeMode
+    ? <NativeLogin onSignedIn={acceptNativeSession} />
+    : <AuthScreen message={message} />;
   if (missing) return <main className="link-page"><article>
     <h1>Подключить профиль бота</h1>
     <p>Вход выполнен. У этого аккаунта пока нет доступа к активному профилю FinOps.</p>

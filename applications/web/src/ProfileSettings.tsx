@@ -1,3 +1,4 @@
+import { bearerHeader, browserCredentials } from "./nativeAuth";
 import Administration from "./Administration";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "./auth";
@@ -12,8 +13,8 @@ export async function personalApi<T>(path:Path, signal:AbortSignal, body?:object
   const token=await getAccessToken();
   const response=await fetch((import.meta.env.VITE_API_BASE_URL ?? "/api")+"/me/"+path,{
     method:!body?"GET":path==="preferences"?"PUT":"POST", signal,
-    credentials:"omit", cache:"no-store", redirect:"error",
-    headers:{Authorization:"Bearer "+token, ...(body?{"Content-Type":"application/json"}:{}),
+    credentials:browserCredentials(), cache:"no-store", redirect:"error",
+    headers:{...bearerHeader(token), ...(body?{"Content-Type":"application/json"}:{}),
       ...(key?{"Idempotency-Key":key}:{})},
     body:body?JSON.stringify(body):undefined
   });

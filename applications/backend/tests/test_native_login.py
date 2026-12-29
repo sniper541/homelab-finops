@@ -70,6 +70,10 @@ async def test_login_cookie_origin_and_logout(client, login_data):
     assert all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=strict", "Path=/"))
     assert "Domain=" not in cookie
     assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    assert (await client.get("/wallets/totals", headers=_ORIGIN)).status_code == 200
+    assert (await client.get("/me/preferences", headers=_ORIGIN)).status_code == 200
+    assert (await client.put("/me/preferences", json={})).status_code == 403
+    assert (await client.get("/wallets/totals", headers={**_ORIGIN, "Authorization": "Bearer invalid"})).status_code == 401
     assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 401
     assert (await client.post(f"{_ROOT}/logout")).status_code == 403
 
@@ -77,6 +81,7 @@ async def test_login_cookie_origin_and_logout(client, login_data):
     assert response.status_code == 204
     assert "Max-Age=0" in response.headers["set-cookie"]
     client.cookies.set("__Host-finops-session", cookie.split(";", 1)[0].split("=", 1)[1])
+    assert (await client.get("/wallets/totals", headers=_ORIGIN)).status_code == 401
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
 
 

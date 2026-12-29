@@ -1,5 +1,4 @@
 """Browser session endpoints for the opt-in FinOps native login pilot."""
-import os
 from datetime import timedelta
 from functools import lru_cache
 from secrets import token_urlsafe
@@ -14,23 +13,18 @@ from app.database import get_connection
 from app.link import PrivateRoute
 from app.native_enrollment import NO_STORE
 from app.native_mfa import matching_counter, totp_keys
-from app.native_sessions import issue_session, revoke_session, session_user_id
+from app.native_sessions import (
+    SESSION_COOKIE, issue_session, login_enabled_for_browser, require_web_origin, revoke_session, session_user_id,
+)
 from app.passwords import PASSWORD_SLOT, hash_password, verify_password
 
-_COOKIE = "__Host-finops-session"
 _LIFETIME = timedelta(hours=8)
 _COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
 
 
 def login_enabled():
-    if os.getenv("FINOPS_NATIVE_LOGIN") != "enabled":
+    if not login_enabled_for_browser():
         raise HTTPException(404, "Not found", headers=NO_STORE)
-
-
-def require_web_origin(request: Request):
-    allowed = os.getenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.sniper541.com")
-    if not allowed.startswith("https://") or request.headers.getlist("origin") != [allowed]:
-        raise HTTPException(403, "Invalid Web origin", headers=NO_STORE)
 
 
 router = APIRouter(prefix="/auth/native", dependencies=[Depends(login_enabled)], route_class=PrivateRoute)
@@ -110,13 +104,13 @@ def login(body: LoginRequest):
     if token is None:
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
     response = Response(status_code=204, headers=NO_STORE)
-    response.set_cookie(_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
+    response.set_cookie(SESSION_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
     return response
 
 
 @router.get("/session")
 def current_session(request: Request, response: Response):
-    token = request.cookies.get(_COOKIE)
+    token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise HTTPException(401, "Sign-in required", headers=NO_STORE)
     with get_connection() as conn:
@@ -129,10 +123,10 @@ def current_session(request: Request, response: Response):
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_web_origin)])
 def logout(request: Request):
-    token = request.cookies.get(_COOKIE)
+    token = request.cookies.get(SESSION_COOKIE)
     if token:
         with get_connection() as conn:
             revoke_session(conn, token)
     response = Response(status_code=204, headers=NO_STORE)
-    response.delete_cookie(_COOKIE, **_COOKIE_OPTIONS)
+    response.delete_cookie(SESSION_COOKIE, **_COOKIE_OPTIONS)
     return response

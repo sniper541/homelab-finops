@@ -1,3 +1,4 @@
+import { browserCredentials } from "./nativeAuth";
 import {ReportFilters,reportRequest,type Applied,type Criteria} from "./ReportFilters";
 import type { Category } from "./domain";
 import { useState, useEffect, useRef } from "react";
@@ -233,7 +234,7 @@ function Exports({url,criteria}:{url:string;criteria?:Criteria}) {
       const token=await getAccessToken();
       const {path,options}=reportRequest(url,format,token,criteria);
       const response=await fetch(path,{...options,
-        signal:controller.signal,cache:"no-store",credentials:"omit",redirect:"error"});
+        signal:controller.signal,cache:"no-store",credentials:browserCredentials(),redirect:"error"});
       const mime=format==="csv"?"text/csv":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       if(!response.ok || response.headers.get("content-type")?.split(";")[0]!==mime) throw new Error();
       const blob=await response.blob();
@@ -278,7 +279,7 @@ export default function PeriodReport({refresh,open,categories=[]}:{refresh:objec
     async function read() {
       const token=await getAccessToken();
       const {path,options}=reportRequest(reportPath(period,on,through),"json",token,filters?.criteria);
-      const response=await fetch(path,{...options,signal,cache:"no-store",redirect:"error",credentials:"omit"});
+      const response=await fetch(path,{...options,signal,cache:"no-store",redirect:"error",credentials:browserCredentials()});
       if(!response.ok) throw new Error();
       const report=await response.json();
       if(!signal.aborted)setData({...report,summary:filters?.summary});

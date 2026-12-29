@@ -112,3 +112,39 @@ async def test_profile_operations_with_restricted_runtime_grants(client, users, 
     replay = await client.post("/bot/users/register", headers=bot, json={})
     assert replay.status_code == 200
     assert replay.json()["id"] == first.json()["id"]
+
+
+def test_native_browser_session_checks_origin_and_never_replaces_bearer(monkeypatch):
+    from contextlib import nullcontext
+
+    from fastapi import Request
+
+    monkeypatch.setenv("FINOPS_NATIVE_LOGIN", "enabled")
+    monkeypatch.setenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.example.test")
+    monkeypatch.setattr(auth, "get_connection", lambda: nullcontext(object()))
+    monkeypatch.setattr(auth, "session_user_id", lambda conn, token: 42 if token == "valid" else None)
+
+    def request(method="GET", origin=None, bearer=None, token="valid"):
+        headers = [(b"cookie", f"{auth.SESSION_COOKIE}={token}".encode())]
+        if origin:
+            headers.append((b"origin", origin.encode()))
+        if bearer:
+            headers.append((b"authorization", bearer.encode()))
+        return Request({"type": "http", "method": method, "headers": headers})
+
+    assert auth.verify_browser_access(request(), None) == {"azp": "finops-web", "native_user_id": 42}
+    assert auth.verify_browser_access(request("POST", "https://app.example.test"), None)["native_user_id"] == 42
+    for incoming, code in (
+        (request("POST"), 403),
+        (request("POST", "https://wrong.example.test"), 403),
+        (request(token="revoked"), 401),
+        (request(bearer="Basic unexpected"), 401),
+    ):
+        with pytest.raises(HTTPException) as error:
+            auth.verify_browser_access(incoming, None)
+        assert error.value.status_code == code
+
+    monkeypatch.delenv("FINOPS_NATIVE_LOGIN")
+    with pytest.raises(HTTPException) as error:
+        auth.verify_browser_access(request(), None)
+    assert error.value.status_code == 401

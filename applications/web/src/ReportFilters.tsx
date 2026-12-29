@@ -1,3 +1,5 @@
+import { bearerHeader } from "./nativeAuth";
+import {  } from "./nativeAuth";
 import { useState } from "react";
 import type { Category } from "./domain";
 import { ledgerRequest } from "./Wallets";
@@ -9,7 +11,7 @@ type Account = {id:number; name:string; currency:string};
 export type Applied = {criteria:Criteria; summary:string};
 
 export function reportRequest(url:string,format:"json"|"csv"|"xlsx",token:string,criteria?:Criteria) {
-  const headers={Authorization:"Bearer "+token};
+  const headers={...bearerHeader(token)};
   if(criteria) return {
     path:url.replace("/reports/period?","/reports/filtered/"+format+"?"),
     options:{method:"POST",headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(criteria)}

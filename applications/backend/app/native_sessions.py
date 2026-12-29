@@ -1,11 +1,26 @@
 """Persistence for opaque FinOps sessions. Callers establish identity first."""
 
+import os
 import re
 from datetime import timedelta
 from hashlib import sha256
 from secrets import token_urlsafe
 
+from fastapi import HTTPException, Request
 from psycopg import Connection
+
+SESSION_COOKIE = "__Host-finops-session"
+
+
+def login_enabled_for_browser() -> bool:
+    return os.getenv("FINOPS_NATIVE_LOGIN") == "enabled"
+
+
+def require_web_origin(request: Request):
+    allowed = os.getenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.sniper541.com")
+    if not allowed.startswith("https://") or request.headers.getlist("origin") != [allowed]:
+        raise HTTPException(403, "Invalid Web origin", headers={"Cache-Control": "private, no-store"})
+
 
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 

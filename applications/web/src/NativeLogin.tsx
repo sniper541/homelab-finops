@@ -1,14 +1,9 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
-const base = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "");
+import { nativeRequest } from "./nativeAuth";
 
-function nativeRequest(path: string, options: RequestInit = {}) {
-  return fetch(`${base}/auth/native/${path}`, { ...options, credentials: "include", cache: "no-store" });
-}
-
-export default function NativeLogin() {
-  const [signedIn, setSignedIn] = useState(false);
+export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [message, setMessage] = useState("");
@@ -19,7 +14,7 @@ export default function NativeLogin() {
       try {
         const response = await nativeRequest("session", { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setSignedIn(response.ok);
+        if (response.ok) onSignedIn();
         setAvailable(response.ok || response.status === 401);
         if (!response.ok && response.status !== 401) setMessage("Нативный вход сейчас недоступен.");
       } catch {
@@ -30,7 +25,7 @@ export default function NativeLogin() {
     }
     void checkSession();
     return () => controller.abort();
-  }, []);
+  }, [onSignedIn]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,7 +51,7 @@ export default function NativeLogin() {
       } else if (response.status === 429) {
         setMessage("Слишком много попыток. Попробуйте позже.");
       } else if (response.ok && (await nativeRequest("session")).ok) {
-        setSignedIn(true);
+        onSignedIn();
       } else {
         setMessage("Не удалось подтвердить сессию. Попробуйте снова.");
       }
@@ -67,28 +62,10 @@ export default function NativeLogin() {
     }
   }
 
-  async function signOut() {
-    setPending(true);
-    setMessage("");
-    try {
-      const response = await nativeRequest("logout", { method: "POST" });
-      if (!response.ok) throw new Error();
-      setSignedIn(false);
-    } catch {
-      setMessage("Не удалось завершить сессию. Попробуйте выйти ещё раз.");
-    } finally {
-      setPending(false);
-    }
-  }
-
   return <main className="link-page"><article aria-busy={pending}>
     <h1>Вход в FinOps</h1>
     {message && <p role="alert">{message}</p>}
-    {signedIn && <>
-      <p role="status">Нативная сессия подтверждена.</p>
-      <button className="ghost-button" type="button" disabled={pending} onClick={signOut}>Выйти</button>
-    </>}
-    {available && !signedIn && <form onSubmit={signIn}>
+    {available && <form onSubmit={signIn}>
       <fieldset disabled={pending}>
         <label>Электронная почта <input name="email" type="email" autoComplete="username" required maxLength={254} /></label>
         <label>Пароль <input name="password" type="password" autoComplete="current-password" required maxLength={1024} /></label>

@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
@@ -11,6 +11,7 @@ from jwt.exceptions import PyJWKClientError, PyJWTError
 from app.database import get_connection
 from app.profile_limits import profile_requests
 from app.metrics import BOT_API_REQUESTS
+from app.native_sessions import login_enabled_for_browser, SESSION_COOKIE, require_web_origin, session_user_id
 
 
 KEYCLOAK_ISSUER = os.getenv(
@@ -85,6 +86,23 @@ def verify_access_token(
     return payload
 
 
+def verify_browser_access(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict[str, Any]:
+    token = request.cookies.get(SESSION_COOKIE)
+    if not login_enabled_for_browser() or "authorization" in request.headers or not token:
+        claims = verify_access_token(credentials)
+        return {key: value for key, value in claims.items() if key != "native_user_id"}
+    if request.method not in {"GET", "HEAD"} or "origin" in request.headers:
+        require_web_origin(request)
+    with get_connection() as conn:
+        user_id = session_user_id(conn, token)
+    if user_id is None:
+        raise HTTPException(401, "Sign-in required", headers={"Cache-Control": "private, no-store"})
+    return {"azp": "finops-web", "native_user_id": user_id}
+
+
 def realm_roles(payload: dict[str, Any]) -> frozenset[str]:
     access = payload.get("realm_access")
     roles = access.get("roles", []) if isinstance(access, dict) else []
@@ -130,11 +148,12 @@ def get_bot_user(telegram_id: int = Depends(bot_telegram_id)) -> dict:
 
 
 def get_current_user(
-    token_payload: dict[str, Any] = Depends(verify_access_token),
+    token_payload: dict[str, Any] = Depends(verify_browser_access),
 ) -> dict[str, Any]:
     if token_payload.get("azp") == BOT_CLIENT_ID:
         raise HTTPException(status_code=403, detail="User session required")
-    sub = token_payload["sub"]
+    native_id = token_payload.get("native_user_id")
+    sub = token_payload.get("sub")
 
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -147,10 +166,10 @@ def get_current_user(
                     first_name,
                     keycloak_sub
                 FROM users
-                WHERE keycloak_sub = %s
+                WHERE (id = %s OR keycloak_sub = %s)
                   AND is_active = TRUE
                 """,
-                (sub,),
+                (native_id, sub),
             )
             row = cur.fetchone()
             if row is not None:

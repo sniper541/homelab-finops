@@ -1,4 +1,5 @@
 import Keycloak from "keycloak-js";
+import { nativeMode, nativeRequest } from "./nativeAuth";
 
 const issuerBase = (import.meta.env.VITE_KEYCLOAK_URL ?? "https://auth.sniper541.com").replace(/\/+$/, "");
 const realm = "finops";
@@ -37,6 +38,11 @@ export function register() {
 }
 
 export async function logout() {
+  if (nativeMode) {
+    const response = await nativeRequest("logout", { method: "POST" });
+    if (!response.ok) throw new AuthenticationError("Не удалось завершить сессию.");
+    return;
+  }
   // A tab-local UX marker only, never a token or an authorization decision.
   window.sessionStorage.setItem(signedOutKey, "true");
   try {
@@ -48,6 +54,7 @@ export async function logout() {
 }
 
 export async function getAccessToken(): Promise<string> {
+  if (nativeMode) return "";
   if (!keycloak.authenticated) {
     throw new AuthenticationError("Войдите в аккаунт, чтобы загрузить данные.");
   }
