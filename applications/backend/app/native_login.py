@@ -14,7 +14,7 @@ from app.link import PrivateRoute
 from app.native_enrollment import NO_STORE
 from app.native_mfa import matching_counter, totp_keys
 from app.native_sessions import (
-    SESSION_COOKIE, issue_session, login_enabled_for_browser, require_web_origin, revoke_session, session_user_id,
+    SESSION_COOKIE, issue_session, login_enabled_for_browser, password_only_enabled, require_web_origin, revoke_session, session_user_id,
 )
 from app.passwords import PASSWORD_SLOT, hash_password, verify_password
 
@@ -34,7 +34,7 @@ class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024, repr=False)
-    code: str = Field(pattern=r"^[0-9]{6}$", repr=False)
+    code: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
 
 
 @lru_cache(maxsize=1)
@@ -42,7 +42,7 @@ def _dummy_hash() -> str:
     return hash_password(token_urlsafe(32))
 
 
-def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet) -> str | None:
+def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet | None) -> str | None:
     row = conn.execute(
         """
         UPDATE public.native_auth_totp AS t
@@ -67,11 +67,15 @@ def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet) -> str
     user_id, password_hash, encrypted, last_counter, counter = row
     if not verify_password(body.password, password_hash):
         return None
-    matched = matching_counter(keys, user_id, encrypted, body.code, counter, last_counter)
-    if matched is None:
-        return None
+    matched = last_counter
+    if keys is not None:
+        if body.code is None:
+            return None
+        matched = matching_counter(keys, user_id, encrypted, body.code, counter, last_counter)
+        if matched is None:
+            return None
 
-    token = issue_session(conn, user_id, _LIFETIME)
+    token = issue_session(conn, user_id, _LIFETIME, password_only=keys is None)
     if token is None:
         return None
     conn.execute(
@@ -93,7 +97,7 @@ def login(body: LoginRequest):
     if (not body.email.isascii() or not body.email.isprintable()
             or len(body.password.encode("utf-8")) > 1024):
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
-    keys = totp_keys()
+    keys = None if password_only_enabled() else totp_keys()
     if not PASSWORD_SLOT.acquire(blocking=False):
         raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
     try:
@@ -106,6 +110,12 @@ def login(body: LoginRequest):
     response = Response(status_code=204, headers=NO_STORE)
     response.set_cookie(SESSION_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
     return response
+
+
+@router.get("/policy")
+def login_policy(response: Response):
+    response.headers.update(NO_STORE)
+    return {"code_required": not password_only_enabled()}
 
 
 @router.get("/session")

@@ -116,3 +116,22 @@ async def test_login_disabled_by_default(client, monkeypatch):
     monkeypatch.delenv("FINOPS_NATIVE_LOGIN", raising=False)
     response = await client.post(f"{_ROOT}/login", headers=_ORIGIN, json={})
     assert response.status_code == 404
+
+
+@pytest.mark.anyio
+async def test_password_only_mode_is_explicit_and_sessions_stop_on_rollback(client, login_data, monkeypatch):
+    user_id, _ = login_data
+    url = f"{_ROOT}/login"
+    data = {"email": _EMAIL, "password": _PASSWORD}
+    assert (await client.get(f"{_ROOT}/policy")).json() == {"code_required": True}
+    assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 401
+
+    monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
+    assert (await client.get(f"{_ROOT}/policy")).json() == {"code_required": False}
+    assert (await client.post(url, headers=_ORIGIN, json={**data, "password": "invalid"})).status_code == 401
+    assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 204
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+
+    monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    assert (await client.get("/wallets/totals", headers=_ORIGIN)).status_code == 401

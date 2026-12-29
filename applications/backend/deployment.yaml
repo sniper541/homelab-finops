@@ -104,6 +104,8 @@ spec:
                   name: finops-native-auth
                   key: FINOPS_NATIVE_ENROLLMENT
                   optional: true
+            - name: FINOPS_NATIVE_PASSWORD_ONLY
+              value: "enabled"
             - name: FINOPS_NATIVE_LOGIN
               valueFrom:
                 secretKeyRef:

@@ -7,6 +7,7 @@ import { nativeRequest } from "./nativeAuth";
 export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
+  const [codeRequired, setCodeRequired] = useState(true);
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
@@ -17,7 +18,15 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
         const response = await nativeRequest("session", { signal: controller.signal });
         if (controller.signal.aborted) return;
         if (response.ok) onSignedIn();
-        setAvailable(response.ok || response.status === 401);
+        if (response.status === 401) {
+          const policy = await nativeRequest("policy", { signal: controller.signal });
+          if (policy.ok) {
+            const { code_required } = await policy.json();
+            if (controller.signal.aborted) return;
+            setCodeRequired(code_required !== false);
+          }
+          setAvailable(true);
+        }
         if (!response.ok && response.status !== 401) setMessage("Нативный вход сейчас недоступен.");
       } catch {
         if (!controller.signal.aborted) setMessage("Не удалось проверить сессию.");
@@ -50,7 +59,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
         body
       });
       if (response.status === 401) {
-        setMessage("Не удалось войти. Проверьте адрес, пароль и код.");
+        setMessage(codeRequired ? "Не удалось войти. Проверьте адрес, пароль и код." : "Не удалось войти. Проверьте адрес и пароль.");
       } else if (response.status === 429) {
         setMessage("Слишком много попыток. Попробуйте позже.");
       } else if (response.ok && (await nativeRequest("session")).ok) {
@@ -88,10 +97,10 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
               {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
             </button>
           </div>
-          <label htmlFor="native-code">
+          {codeRequired && <label htmlFor="native-code">
             Шестизначный код из приложения
             <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
-          </label>
+          </label>}
           <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
         </fieldset>
       </form>}

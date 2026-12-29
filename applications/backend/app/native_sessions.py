@@ -16,21 +16,27 @@ def login_enabled_for_browser() -> bool:
     return os.getenv("FINOPS_NATIVE_LOGIN") == "enabled"
 
 
+def password_only_enabled() -> bool:
+    return os.getenv("FINOPS_NATIVE_PASSWORD_ONLY") == "enabled"
+
+
 def require_web_origin(request: Request):
     allowed = os.getenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.sniper541.com")
     if not allowed.startswith("https://") or request.headers.getlist("origin") != [allowed]:
         raise HTTPException(403, "Invalid Web origin", headers={"Cache-Control": "private, no-store"})
 
 
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
+_TOKEN_PATTERN = re.compile(r"(?:p\.)?[A-Za-z0-9_-]{43}")
 
 
-def issue_session(conn: Connection, user_id: int, lifetime: timedelta) -> str | None:
+def issue_session(
+    conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False,
+) -> str | None:
     """Issue a session for an active profile with a verified native credential."""
     if lifetime <= timedelta(0):
         raise ValueError("Session lifetime must be positive")
 
-    token = token_urlsafe(32)
+    token = ("p." if password_only else "") + token_urlsafe(32)
     result = conn.execute(
         """
         INSERT INTO public.native_auth_sessions (token_digest, user_id, expires_at)
@@ -46,7 +52,7 @@ def issue_session(conn: Connection, user_id: int, lifetime: timedelta) -> str | 
 
 def session_user_id(conn: Connection, token: str) -> int | None:
     """Resolve a live session to the existing FinOps user ID."""
-    if not _TOKEN_PATTERN.fullmatch(token):
+    if not _TOKEN_PATTERN.fullmatch(token) or (token.startswith("p.") and not password_only_enabled()):
         return None
 
     row = conn.execute(
