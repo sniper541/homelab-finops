@@ -15,7 +15,7 @@
 ## Осталось и продолжение
 
 - Этап 27, поставка `386f8e1`, GitOps `73d2753`. Лимит тела API 1 МиБ, время чтения 10 с. На одноразовом PostgreSQL 17 с ролью finops_runtime прошли 123 теста. Локальный HTTP подтвердил 413 для Content-Length и chunked. Backend CI, Security и Telegram integration прошли. Argo CD Synced/Healthy, API 2/2 на новом образе, HTTPS ready 200, без токена панель возвращает 401, CORS preflight Web → API отвечает 200.
-- Подготовлен GitOps-лимит Traefik: 16 одновременных запросов к публичному API, сверх лимита 429. Пройден server dry run и изолированный тест Traefik 3.7.4. Проверка rollout ещё открыта. Следом — квоты по подтверждённому профилю и по стоимости маршрута, проверка настроек Keycloak и квот регистрации.
+- Traefik: 16 одновременных запросов к публичному API, сверх лимита 429. Поставка `ea384bc`, GitOps `1bc0fb0`. Backend CI и Security прошли. Argo CD Synced/Healthy, оба Middleware подключены, API 2/2 на новом образе. HTTPS readiness и CORS вернули 200, панель без токена — 401. Следом — квоты по подтверждённому профилю и стоимости маршрута, проверка Keycloak и квот регистрации.
 
 1. Уже подтверждены свежая MFA, Vault pin, отказ не-Owner и успешное назначение `finops-owner`; Owner смог открыть сводку и audit log.
 2. После /balance показатель вырос до 1,03. Для 3fe6552 прошли Backend CI, Security, Telegram integration. GitOps e240451. Deployment перешёл с 0ae2a26 на 3fe6552, updated и ready по 2. Проверка округления и отсутствия данных в браузере открыта.
