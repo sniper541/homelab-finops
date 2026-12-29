@@ -40,7 +40,7 @@ class ProfileLimit:
         raise HTTPException(429, "Too many requests", headers={"Retry-After": str(retry)})
 
 
-profile_requests = ProfileLimit(burst=64, per_minute=120)
-reports = ProfileLimit(burst=8, per_minute=24)
+profile_requests = ProfileLimit(burst=128, per_minute=120)
+reports = ProfileLimit(burst=16, per_minute=24)
 exports = ProfileLimit(burst=3, per_minute=6)
 imports = ProfileLimit(burst=16, per_minute=8)
