@@ -1,4 +1,4 @@
-path "database/creds/finops-api" {
+path "database/creds/finops-kafka-consumer" {
   capabilities = ["read"]
 }
 

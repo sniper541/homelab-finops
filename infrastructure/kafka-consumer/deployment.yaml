@@ -24,9 +24,9 @@ spec:
         vault.hashicorp.com/agent-run-as-user: "10001"
         vault.hashicorp.com/agent-run-as-group: "10001"
 
-        vault.hashicorp.com/agent-inject-secret-database.json: "database/creds/finops-api"
+        vault.hashicorp.com/agent-inject-secret-database.json: "database/creds/finops-kafka-consumer"
         vault.hashicorp.com/agent-inject-template-database.json: |
-          {{- with secret "database/creds/finops-api" -}}
+          {{- with secret "database/creds/finops-kafka-consumer" -}}
           {{ .Data | toJSON }}
           {{- end }}
         vault.hashicorp.com/agent-inject-perms-database.json: "0400"

@@ -97,6 +97,13 @@ identity, never with the runtime lease. Schema owners must explicitly grant
 needed permissions on future tables; migrations are not run automatically here.
 Never replay historical migrations against production to test this integration.
 
+### Dedicated consumer lease · operator rollout
+
+1. Obtain the approved Vault operator session and SQL administrative connection. Verify the current GitOps revision, consumer readiness and recovery copy. Keep the candidate Deployment out of main until provisioning succeeds.
+2. Run `configure_consumer_database.prepare(vault, sql_admin)` with the established authenticated callables. It grants the consumer only INSERT and SELECT on `processed_kafka_events.event_id`. It preserves the API lease and temporarily allows the consumer policy to read both lease paths. Verify that API issuance still works and that an isolated consumer lease cannot read users or transactions.
+3. Promote the prepared Deployment through GitOps. Wait for the single consumer to become Ready. With a read-only query on the injected connection, verify membership in `finops_consumer_runtime` and lack of SELECT on the ledger. Verify Kafka consumer offsets by partition and lag without reading event contents.
+4. Run `finalize(vault)` and confirm the consumer policy no longer allows new leases through the API path. Let outstanding legacy leases expire on their normal schedule. To roll back after policy tightening, run `prepare` first to restore the transition policy, then revert the Deployment in Git. Do not remove roles, revoke existing leases or mutate offsets during rollback.
+
 ## Audit and transport
 
 On 2026-12-27 the operator unit invokes rotate_audit.py directly from the
