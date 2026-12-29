@@ -36,8 +36,18 @@ spec:
              c.env.exists(e, e.name == key && has(e.valueFrom) && has(e.valueFrom.secretKeyRef) &&
                e.valueFrom.secretKeyRef.name == 'finops-bot-credentials' &&
                e.valueFrom.secretKeyRef.key == key &&
-               (!has(e.valueFrom.secretKeyRef.optional) || !e.valueFrom.secretKeyRef.optional)))))
-      message: Required Vault injection or approved Bot Secret references are missing.
+               (!has(e.valueFrom.secretKeyRef.optional) || !e.valueFrom.secretKeyRef.optional))))) ||
+        (request.namespace == 'monitoring' &&
+         object.spec.serviceAccountName == 'grafana' &&
+         has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+         has(object.spec.volumes) && object.spec.volumes.exists(v,
+           v.name == 'grafana-credentials' && has(v.secret) &&
+           v.secret.secretName == 'finops-grafana-credentials' &&
+           (!has(v.secret.optional) || !v.secret.optional)) &&
+         object.spec.containers.exists(c, c.name == 'grafana' && has(c.volumeMounts) &&
+           c.volumeMounts.exists(m, m.name == 'grafana-credentials' &&
+             m.mountPath == '/etc/finops/credentials' && has(m.readOnly) && m.readOnly)))
+      message: Required Vault injection or approved FinOps Secret references are missing.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
