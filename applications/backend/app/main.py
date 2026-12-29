@@ -407,8 +407,7 @@ def history(
 def change_visibility(uid: int, transaction_id: int, version: int, *, restore: bool):
     if not (0 < transaction_id < 2**63 and 0 < version < 2**63-1):
         raise HTTPException(422, "Invalid transaction or version")
-    with get_connection() as conn:
-        conn.execute("SET LOCAL lock_timeout = '2s'")
+    with get_connection() as conn, scoped(conn, uid):
         row = conn.execute("""
             UPDATE transactions
             SET deleted_at = CASE WHEN %s THEN NULL ELSE now() END,
@@ -506,7 +505,7 @@ def register_user(payload: UserRegisterRequest, telegram_id: int = Depends(bot_t
 def report_summary(current_user: dict = Depends(get_current_user)):
     user_id = current_user["id"]
     reports.check(user_id)
-    with get_connection() as conn:
+    with get_connection() as conn, scoped(conn, user_id):
         with conn.cursor() as cur:
             cur.execute(
                 """

@@ -104,3 +104,24 @@ async def test_exact_balance_after_cancellation(client, users, issue_token):
         assert result.status_code == 200
     summary = await client.get("/reports/summary", headers=headers)
     assert summary.json()["balance"] == 0.01
+
+
+async def test_legacy_ledger_rls_with_unprivileged_role(client, users, issue_token):
+    from app.database import get_connection
+
+    for user in users:
+        headers = bearer(issue_token, user)
+        item = await category(client, headers)
+        response = await client.post("/transactions", headers=headers,
+                                     json={"category_id": item["id"], "amount": 1})
+        assert response.status_code == 200
+    with get_connection() as db:
+        db.execute("CREATE ROLE isolated_legacy_ledger_reader NOLOGIN")
+        db.execute("GRANT SELECT ON categories, transactions TO isolated_legacy_ledger_reader")
+        db.execute("SET LOCAL ROLE isolated_legacy_ledger_reader")
+        assert db.execute("SELECT id FROM transactions").fetchall() == []
+        assert db.execute("SELECT id FROM categories").fetchall() == []
+        db.execute("SELECT set_config('finops.user_id', %s, true)", (str(users[0]["id"]),))
+        assert db.execute("SELECT user_id FROM transactions").fetchall() == [(users[0]["id"],)]
+        assert db.execute("SELECT user_id FROM categories").fetchall() == [(users[0]["id"],)]
+        assert not db.execute("SELECT has_function_privilege(current_user, 'public.finops_active_entry_count()', 'EXECUTE')").fetchone()[0]

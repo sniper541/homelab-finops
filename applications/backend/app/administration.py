@@ -130,10 +130,14 @@ def summary(response: Response, claims=Depends(verify_access_token), user=Depend
                          (user["id"],claims["sub"],user["telegram_id"])).fetchone()
         if not row:
             raise deny
-        total, enabled, recent, entries, dau, wau, mau = db.execute("""
+        # Deploy this compatibility path before enabling legacy ledger RLS.
+        if db.execute("SELECT to_regprocedure('public.finops_active_entry_count()') IS NOT NULL").fetchone()[0]:
+            entries = db.execute("SELECT public.finops_active_entry_count()").fetchone()[0]
+        else:
+            entries = db.execute("SELECT count(*) FROM transactions WHERE deleted_at IS NULL").fetchone()[0]
+        total, enabled, recent, dau, wau, mau = db.execute("""
             SELECT count(*),count(*) FILTER(WHERE is_active),
                    count(*) FILTER(WHERE created_at >= now()-interval '7 days'),
-                   (SELECT count(*) FROM transactions WHERE deleted_at IS NULL),
                    count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '1 day'),
                    count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '7 days'),
                    count(*) FILTER(WHERE is_active AND last_activity_at >= now()-interval '30 days')

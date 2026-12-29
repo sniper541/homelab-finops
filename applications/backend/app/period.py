@@ -53,6 +53,7 @@ def period_router(identity, *, downloads=False):
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             db.execute("SET LOCAL statement_timeout = '5s'")
             db.execute("SET LOCAL TIME ZONE 'UTC'")
+            db.execute("SELECT set_config('finops.user_id',%s,true)", (str(uid),))
             # Build both boundaries in local civil time, then convert separately.
             # DST days are not always 24 hours. Never transform the indexed column.
             zone, start, end, lower, upper = db.execute("""
@@ -81,7 +82,6 @@ def period_router(identity, *, downloads=False):
                 criteria = filters.model_dump()
                 if filters.tag is not None:
                     criteria["tag"] = clean_tags([filters.tag])[0]
-                db.execute("SELECT set_config('finops.user_id',%s,true)", (str(uid),))
                 totals, step = collect(db,uid,zone,period,start,end,lower,upper,span,criteria)
                 data = dict(period=period,timezone=zone,start=start,end=end,totals=totals)
                 if downloads:
