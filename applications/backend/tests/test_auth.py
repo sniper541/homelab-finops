@@ -122,7 +122,7 @@ def test_native_browser_session_checks_origin_and_never_replaces_bearer(monkeypa
     monkeypatch.setenv("FINOPS_NATIVE_LOGIN", "enabled")
     monkeypatch.setenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.example.test")
     monkeypatch.setattr(auth, "get_connection", lambda: nullcontext(object()))
-    monkeypatch.setattr(auth, "session_user_id", lambda conn, token: 42 if token == "valid" else None)
+    monkeypatch.setattr(auth, "session_identity", lambda conn, token: (42, 123) if token == "valid" else None)
 
     def request(method="GET", origin=None, bearer=None, token="valid"):
         headers = [(b"cookie", f"{auth.SESSION_COOKIE}={token}".encode())]
@@ -132,7 +132,10 @@ def test_native_browser_session_checks_origin_and_never_replaces_bearer(monkeypa
             headers.append((b"authorization", bearer.encode()))
         return Request({"type": "http", "method": method, "headers": headers})
 
-    assert auth.verify_browser_access(request(), None) == {"azp": "finops-web", "native_user_id": 42}
+    identity = auth.verify_browser_access(request(), None)
+    assert identity["azp"] == "finops-web" and identity["native_user_id"] == 42
+    assert identity["auth_time"] == 123 and identity["amr"] == ["pwd", "otp"]
+    assert len(identity["sid"]) == 64 and "valid" not in identity["sid"]
     assert auth.verify_browser_access(request("POST", "https://app.example.test"), None)["native_user_id"] == 42
     for incoming, code in (
         (request("POST"), 403),
