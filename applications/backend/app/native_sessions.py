@@ -21,7 +21,8 @@ def password_only_enabled() -> bool:
 
 
 def telegram_login_enabled() -> bool:
-    return bool(login_enabled_for_browser() and password_only_enabled()
+    return bool(os.getenv("FINOPS_TELEGRAM_LOGIN") == "enabled"
+                and login_enabled_for_browser() and password_only_enabled()
                 and os.getenv("FINOPS_TELEGRAM_CLIENT_ID")
                 and os.getenv("FINOPS_TELEGRAM_CLIENT_SECRET"))
 

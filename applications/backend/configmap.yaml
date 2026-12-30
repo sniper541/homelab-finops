@@ -6,6 +6,7 @@ metadata:
   namespace: finops
 
 data:
+  FINOPS_TELEGRAM_LOGIN: "disabled"
   FINOPS_LINKING: "enabled"
   TELEGRAM_REGISTRATIONS_PER_HOUR: "20"
   POSTGRES_HOST: postgres

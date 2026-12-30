@@ -187,6 +187,7 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     user_id, _ = login_data
     monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
     monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+    monkeypatch.setenv("FINOPS_TELEGRAM_LOGIN", "enabled")
     monkeypatch.setenv("FINOPS_TELEGRAM_CLIENT_ID", "123")
     monkeypatch.setenv("FINOPS_TELEGRAM_CLIENT_SECRET", "synthetic-client-secret")
     monkeypatch.setattr(native_telegram, "_JWKS", auth.jwks_client)
@@ -233,3 +234,9 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     assert not status.json()["recent_mfa"]
     monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
+
+    monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
+    assert (await client.get(f"{_ROOT}/session")).status_code == 200
+    monkeypatch.setenv("FINOPS_TELEGRAM_LOGIN", "disabled")
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    assert (await client.get(f"{_ROOT}/telegram")).status_code == 404
