@@ -27,26 +27,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-
-      - name: Install dependencies
-        working-directory: applications/web
-        run: npm ci
-
-      - name: Run tests
-        working-directory: applications/web
-        run: npm test
-
-      - name: Build web app
-        working-directory: applications/web
-        run: npm run build
-        env:
-          VITE_API_BASE_URL: https://api.sniper541.com
-          VITE_REGISTRATION_ENABLED: ${{ vars.FINOPS_REGISTRATION_ENABLED || 'false' }}
-
       - name: Log in to GHCR
         uses: docker/login-action@v4.6.0
         with:
@@ -57,6 +37,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.0
 
+      # The Docker build stage runs npm ci, npm test and npm run build.
       - name: Build and push web image
         uses: docker/build-push-action@v7.4.0
         with:
