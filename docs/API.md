@@ -1,6 +1,6 @@
 # API FinOps
 
-Рабочий базовый URL — [api.sniper541.com](https://api.sniper541.com/). Публичные пробы `GET /health/live`, `GET /health/ready` и версия `GET /version` доступны без рабочего профиля. Перед автоматизацией сверяйте схему OpenAPI экземпляра API и модели Pydantic в исходниках.
+Рабочий базовый URL — [api.sniper541.com](https://api.sniper541.com/). Публичные пробы `GET /health/live` и `GET /health/ready` доступны без рабочего профиля. `GET /version` возвращает служебный маркер. Фактический выпуск сверяйте по образу и GitOps-ревизии. [Порядок проверки](RUNBOOK.md#выпуск-и-возврат). Перед автоматизацией сверяйте схему OpenAPI экземпляра API и модели Pydantic в исходниках.
 
 | Назначение | Маршруты |
 | --- | --- |

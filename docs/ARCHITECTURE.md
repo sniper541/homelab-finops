@@ -84,9 +84,9 @@ erDiagram
 flowchart LR
     Source["main"] --> CI["GitHub Actions · тесты и сборки"]
     CI --> Registry["GHCR · образы"]
-    CI --> Checks["Trivy, Security CI и SBOM"]
+    Registry --> Checks["Trivy и SBOM по digest API"]
     Registry --> K3s
-    Checks --> Manifests["Коммит тега в манифест"]
+    Checks --> Manifests["Коммит ссылки на образ в манифест"]
     Manifests --> Argo["Argo CD"]
     Argo --> K3s
 ```
@@ -101,4 +101,4 @@ flowchart LR
     DPAPI --> Restore
 ```
 
-Argo CD применяет манифесты приложений. PostgreSQL, Traefik и отдельные компоненты платформы сверяются отдельно. [Порядок выпуска](RUNBOOK.md) · [Восстановление](BACKUP_RESTORE.md).
+GitOps фиксирует digest API из сборки. Образы Web и Bot используют теги коммитов. Argo CD применяет манифесты приложений. PostgreSQL, Traefik и отдельные компоненты платформы сверяются отдельно. [Порядок выпуска](RUNBOOK.md) · [Восстановление](BACKUP_RESTORE.md).
