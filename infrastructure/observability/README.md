@@ -75,3 +75,34 @@ key before upgrades or host recovery.
 Review VM memory before Stage 18.3. An 8-GiB node has limited headroom for the
 existing platform plus Prometheus and Grafana; 16 GiB is recommended before
 adding Loki/Alloy. Neither Loki nor Alloy is installed by this stage.
+
+## Application logs
+
+Grafana Explore exposes the `FinOps Loki` datasource. Select the app and parse
+the allowlisted JSON. For example, API errors can be found with this query.
+
+```logql
+{app="finops-api"} | json | status >= 500
+```
+
+Search both services by a server-issued `X-Request-ID` with the following
+query, substituting the request ID under investigation.
+
+```logql
+{app=~"finops-api|finops-bot"} | json | request_id="<request-id>"
+```
+
+Alloy reads pod logs only from the FinOps namespace and keeps only validated
+API and bot events. The collector drops lines containing unexpected fields
+and suppresses unstructured output. Logged API paths are route templates;
+paths, bodies, headers, account identifiers and financial values from clients
+are excluded. The request ID stays in the JSON record, outside stream labels.
+Loki is internal and its ingress is scoped to Alloy and Grafana.
+
+Retention is 24 hours with asynchronous compactor deletion. An ephemeral
+768 MiB Loki volume caps the working data allocation. Logs expire earlier
+if the pod is replaced. Alloy accepts up to ten entries per second with a
+burst of 30 and drops excess lines. Prometheus continues to count requests
+even when the log rate limit drops an event.
+
+[Telegram alerts](TELEGRAM_ALERTS.md)

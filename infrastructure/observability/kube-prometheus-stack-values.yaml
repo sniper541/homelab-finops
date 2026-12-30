@@ -49,6 +49,12 @@ alertmanager:
   enabled: true
 
   alertmanagerSpec:
+    alertmanagerConfigNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: finops
+    alertmanagerConfigSelector:
+      matchLabels:
+        finops-telegram: enabled
     resources:
       requests:
         cpu: 25m

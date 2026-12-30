@@ -133,6 +133,12 @@ datasources:
           httpMethod: POST
           timeInterval: 30s
           prometheusType: Prometheus
+      - name: FinOps Loki
+        uid: finops-loki
+        type: loki
+        access: proxy
+        url: http://finops-loki.monitoring.svc:3100
+        editable: false
 dashboardProviders:
   dashboardproviders.yaml:
     apiVersion: 1

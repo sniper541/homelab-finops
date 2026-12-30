@@ -4,7 +4,16 @@ resources:
   - resources/monitors.yaml
   - resources/postgres-exporter.yaml
   - resources/alerts.yaml
+  - logging/workloads.yaml
 configMapGenerator:
+  - name: finops-loki-config
+    namespace: monitoring
+    files:
+      - logging/loki.yaml
+  - name: finops-alloy-config
+    namespace: monitoring
+    files:
+      - logging/config.alloy
   - name: finops-grafana-dashboards
     namespace: monitoring
     files:
@@ -13,5 +22,5 @@ configMapGenerator:
       - dashboards/finops-application.json
       - dashboards/edge-web.json
       - dashboards/postgresql.json
-generatorOptions:
-  disableNameSuffixHash: true
+    options:
+      disableNameSuffixHash: true

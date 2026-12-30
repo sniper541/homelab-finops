@@ -30,6 +30,7 @@ case "$1" in
       infrastructure/argocd infrastructure/cert-manager \
       infrastructure/postgres/service.yaml infrastructure/postgres/statefulset.yaml \
       infrastructure/postgres/finops-api-runtime.sql \
+      infrastructure/observability/logging/{config.alloy,loki.yaml,workloads.yaml} \
       infrastructure/observability/dashboards infrastructure/observability/resources \
       infrastructure/observability/grafana-values.yaml infrastructure/observability/kustomization.yaml \
       infrastructure/observability/kube-prometheus-stack-values.yaml
