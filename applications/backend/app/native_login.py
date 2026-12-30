@@ -3,6 +3,7 @@ from datetime import timedelta
 from functools import lru_cache
 from hashlib import sha256
 from secrets import token_urlsafe
+from time import time
 from uuid import uuid4
 
 from cryptography.fernet import InvalidToken, MultiFernet
@@ -25,6 +26,8 @@ from app.registration import admit_telegram_profile
 _LIFETIME = timedelta(hours=8)
 _MFA_LIFETIME = timedelta(days=7)
 _OTP_COOKIE = "__Host-finops-otp"
+_REMEMBER_COOKIE = "__Host-finops-remember"
+_REMEMBER_TTL = int(_MFA_LIFETIME.total_seconds())
 _OTP_TTL = 180
 _COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
 
@@ -45,6 +48,10 @@ class PasswordRequest(BaseModel):
 
 class LoginRequest(PasswordRequest):
     code: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
+
+
+class BrowserConfirmation(Confirmation):
+    remember: bool = False
 
 
 @lru_cache(maxsize=1)
@@ -97,6 +104,11 @@ def password_session(conn: Connection, user_id: int, matched: int, *, password_o
         "UPDATE public.native_auth_totp SET last_counter = %s, login_attempts = 0 WHERE user_id = %s",
         (matched, user_id),
     )
+    record_login(conn, user_id)
+    return token
+
+
+def record_login(conn: Connection, user_id: int):
     conn.execute(
         """
         INSERT INTO public.audit_events (actor_id, action, request_id, result)
@@ -104,19 +116,35 @@ def password_session(conn: Connection, user_id: int, matched: int, *, password_o
         """,
         (user_id, uuid4()),
     )
-    return token
 
 
-def login_response(token: str | None, *, password_only: bool = False):
+def browser_binding(user_id: int, password_hash: str, encrypted: bytes) -> str:
+    version = sha256(password_hash.encode() + b":" + encrypted).hexdigest()
+    return f"remember:{user_id}:{version}"
+
+
+def browser_lifetime(keys: MultiFernet, cookie: str, binding: str) -> int:
+    if not cookie or len(cookie) > 512:
+        return 0
+    try:
+        version, expires = keys.decrypt(cookie, ttl=_REMEMBER_TTL).decode("ascii").rsplit(":", 1)
+        remaining = int(expires) - int(time())
+    except (InvalidToken, ValueError):
+        return 0
+    return remaining if version == binding and 0 < remaining <= _REMEMBER_TTL else 0
+
+
+def login_response(token: str | None, lifetime: timedelta):
     if token is None:
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
-    lifetime = _LIFETIME if password_only else _MFA_LIFETIME
     response = Response(status_code=204, headers=NO_STORE)
     response.set_cookie(SESSION_COOKIE, token, max_age=int(lifetime.total_seconds()), **_COOKIE_OPTIONS)
     return response
 
 
-def check_password(body: PasswordRequest, *, start_otp: bool = False, code: str | None = None):
+def check_password(
+    body: PasswordRequest, *, start_otp: bool = False, code: str | None = None, remembered_cookie: str = "",
+):
     if (not body.email.isascii() or not body.email.isprintable()
             or len(body.password.encode("utf-8")) > 1024):
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
@@ -133,6 +161,20 @@ def check_password(body: PasswordRequest, *, start_otp: bool = False, code: str 
                 if password_only:
                     token = password_session(conn, user_id, last_counter, password_only=True)
                 elif start_otp:
+                    binding = browser_binding(user_id, password_hash, encrypted)
+                    remaining = browser_lifetime(keys, remembered_cookie, binding)
+                    if remaining:
+                        lifetime = timedelta(seconds=remaining)
+                        token = issue_session(conn, user_id, lifetime, remembered=True)
+                        if token is not None:
+                            conn.execute(
+                                "UPDATE public.native_auth_totp SET login_attempts = 0 WHERE user_id = %s",
+                                (user_id,),
+                            )
+                            record_login(conn, user_id)
+                        response = login_response(token, lifetime)
+                        response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
+                        return response
                     password_version = sha256(password_hash.encode()).hexdigest()
                     challenge = keys.encrypt(f"login:{user_id}:{last_counter}:{password_version}".encode("ascii"))
                     response = Response(status_code=202, headers=NO_STORE)
@@ -144,7 +186,7 @@ def check_password(body: PasswordRequest, *, start_otp: bool = False, code: str 
                         token = password_session(conn, user_id, matched, password_only=False)
     finally:
         PASSWORD_SLOT.release()
-    return login_response(token, password_only=password_only)
+    return login_response(token, _LIFETIME if password_only else _MFA_LIFETIME)
 
 
 @router.post("/login", status_code=204, dependencies=[Depends(require_web_origin)])
@@ -153,12 +195,12 @@ def login(body: LoginRequest):
 
 
 @router.post("/login/start", status_code=202, dependencies=[Depends(require_web_origin)])
-def start_login(body: PasswordRequest):
-    return check_password(body, start_otp=True)
+def start_login(body: PasswordRequest, request: Request):
+    return check_password(body, start_otp=True, remembered_cookie=request.cookies.get(_REMEMBER_COOKIE, ""))
 
 
 @router.post("/login/totp", status_code=204, dependencies=[Depends(require_web_origin)])
-def confirm_login(body: Confirmation, request: Request):
+def confirm_login(body: BrowserConfirmation, request: Request):
     challenge = request.cookies.get(_OTP_COOKIE, "")
     expired = HTTPException(409, "Start sign-in again", headers=NO_STORE)
     if not challenge or len(challenge) > 512 or password_only_enabled():
@@ -184,8 +226,13 @@ def confirm_login(body: Confirmation, request: Request):
             matched = matching_counter(keys, user_id, encrypted, body.code, current_counter, last_counter)
             if matched is not None:
                 token = password_session(conn, user_id, matched, password_only=False)
-    response = login_response(token)
+    response = login_response(token, _MFA_LIFETIME)
     response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
+    if body.remember:
+        binding = browser_binding(user_id, password_hash, encrypted)
+        expires = int(time()) + _REMEMBER_TTL
+        ticket = keys.encrypt(f"{binding}:{expires}".encode("ascii")).decode("ascii")
+        response.set_cookie(_REMEMBER_COOKIE, ticket, max_age=_REMEMBER_TTL, **_COOKIE_OPTIONS)
     return response
 
 
@@ -245,7 +292,7 @@ def current_session(request: Request, response: Response):
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(require_web_origin)])
-def logout(request: Request):
+def logout(request: Request, forget_browser: bool = False):
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         with get_connection() as conn:
@@ -253,4 +300,6 @@ def logout(request: Request):
     response = Response(status_code=204, headers=NO_STORE)
     response.delete_cookie(SESSION_COOKIE, **_COOKIE_OPTIONS)
     response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
+    if forget_browser:
+        response.delete_cookie(_REMEMBER_COOKIE, **_COOKIE_OPTIONS)
     return response

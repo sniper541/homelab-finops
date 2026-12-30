@@ -33,17 +33,18 @@ def require_web_origin(request: Request):
         raise HTTPException(403, "Invalid Web origin", headers={"Cache-Control": "private, no-store"})
 
 
-_TOKEN_PATTERN = re.compile(r"(?:[pt]\.)?[A-Za-z0-9_-]{43}")
+_TOKEN_PATTERN = re.compile(r"(?:[prt]\.)?[A-Za-z0-9_-]{43}")
 
 
 def issue_session(
-    conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False, telegram: bool = False,
+    conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False,
+    telegram: bool = False, remembered: bool = False,
 ) -> str | None:
     """Issue a session for an active profile with the appropriate sign-in method."""
     if lifetime <= timedelta(0):
         raise ValueError("Session lifetime must be positive")
 
-    prefix = "t." if telegram else "p." if password_only else ""
+    prefix = "t." if telegram else "p." if password_only else "r." if remembered else ""
     token = prefix + token_urlsafe(32)
     digest = sha256(token.encode("ascii")).digest()
     if telegram:

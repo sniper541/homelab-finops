@@ -141,6 +141,54 @@ async def test_two_step_login_issues_week_session_only_after_totp(client, login_
 
 
 @pytest.mark.anyio
+async def test_browser_remembers_totp_through_logout_without_refreshing_grant(client, login_data, monkeypatch):
+    user_id, otp = login_data
+    start, confirm, logout = (f"{_ROOT}/{route}" for route in ("login/start", "login/totp", "logout"))
+    credentials = {"email": _EMAIL, "password": _PASSWORD}
+    remember_cookie = "__Host-finops-remember"
+    confirmed_at = int(time.time())
+    monkeypatch.setattr(native_login, "time", lambda: confirmed_at)
+
+    assert (await client.post(start, headers=_ORIGIN, json=credentials)).status_code == 202
+    reply = await client.post(confirm, headers=_ORIGIN, json={"code": otp.now(), "remember": True})
+    assert reply.status_code == 204
+    ticket = reply.cookies.get(remember_cookie)
+    assert ticket
+    assert any(cookie.startswith(remember_cookie) and "Max-Age=604800" in cookie
+               and all(flag in cookie for flag in ("Secure", "HttpOnly", "SameSite=strict"))
+               for cookie in reply.headers.get_list("set-cookie"))
+    assert (await client.get("/admin/session-check", headers=_ORIGIN)).json()["recent_mfa"] is True
+
+    assert (await client.post(logout, headers=_ORIGIN)).status_code == 204
+    assert client.cookies.get(remember_cookie) == ticket
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    assert (await client.post(start, headers=_ORIGIN, json={**credentials, "password": "wrong"})).status_code == 401
+
+    monkeypatch.setattr(native_login, "time", lambda: confirmed_at + 6 * 86400)
+    reply = await client.post(start, headers=_ORIGIN, json=credentials)
+    assert reply.status_code == 204
+    assert reply.cookies.get(remember_cookie) is None
+    assert reply.cookies.get("__Host-finops-session").startswith("r.")
+    assert "Max-Age=86400" in reply.headers.get_list("set-cookie")[0]
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    assert (await client.get("/admin/session-check", headers=_ORIGIN)).json()["recent_mfa"] is False
+    assert (await client.post(logout, headers=_ORIGIN)).status_code == 204
+
+    monkeypatch.setattr(native_login, "time", lambda: confirmed_at + 7 * 86400)
+    assert (await client.post(start, headers=_ORIGIN, json=credentials)).status_code == 202
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    assert (await client.post(f"{logout}?forget_browser=true", headers=_ORIGIN)).status_code == 204
+    assert client.cookies.get(remember_cookie) is None
+
+    monkeypatch.setattr(native_login, "time", lambda: confirmed_at)
+    client.cookies.set(remember_cookie, ticket)
+    with get_connection() as conn:
+        conn.execute("UPDATE public.native_auth_credentials SET password_hash = %s WHERE user_id = %s",
+                     (hash_password(_PASSWORD), user_id))
+    assert (await client.post(start, headers=_ORIGIN, json=credentials)).status_code == 202
+
+
+@pytest.mark.anyio
 async def test_wrong_password_does_not_consume_code_and_lockout_recovers(client, login_data):
     user_id, otp = login_data
     url = f"{_ROOT}/login"

@@ -111,6 +111,9 @@ def verify_browser_access(
         methods, assurance = ["federated"], "0"
     elif token.startswith("p."):
         methods, assurance = ["pwd"], "1"
+    elif token.startswith("r."):
+        methods, assurance = ["pwd"], "1"
+        issued_at = 0  # A remembered browser does not establish a fresh second factor.
     else:
         methods, assurance = ["pwd", "otp"], "2"
     return {
