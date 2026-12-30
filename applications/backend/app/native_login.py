@@ -15,7 +15,9 @@ from app.native_enrollment import NO_STORE
 from app.native_mfa import matching_counter, totp_keys
 from app.native_sessions import (
     SESSION_COOKIE, issue_session, login_enabled_for_browser, password_only_enabled, require_web_origin, revoke_session, session_user_id,
+    telegram_login_enabled,
 )
+from app.native_telegram import begin_telegram_login, telegram_account, telegram_return
 from app.passwords import PASSWORD_SLOT, hash_password, verify_password
 
 _LIFETIME = timedelta(hours=8)
@@ -115,7 +117,31 @@ def login(body: LoginRequest):
 @router.get("/policy")
 def login_policy(response: Response):
     response.headers.update(NO_STORE)
-    return {"code_required": not password_only_enabled()}
+    policy = {"code_required": not password_only_enabled()}
+    if telegram_login_enabled():
+        policy["telegram_enabled"] = True
+    return policy
+
+
+@router.get("/telegram")
+def start_telegram():
+    return begin_telegram_login()
+
+
+@router.get("/telegram/callback")
+def finish_telegram(request: Request):
+    account = telegram_account(request)
+    if account is None:
+        return telegram_return(success=False)
+    with get_connection() as conn:
+        user = conn.execute(
+            "SELECT id FROM public.users WHERE telegram_id = %s AND is_active FOR UPDATE", (account,)
+        ).fetchone()
+        token = issue_session(conn, user[0], _LIFETIME, telegram=True) if user else None
+    response = telegram_return(success=token is not None)
+    if token is not None:
+        response.set_cookie(SESSION_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
+    return response
 
 
 @router.get("/session")

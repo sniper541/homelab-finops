@@ -2,13 +2,18 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, EyeOff, Send, Wallet } from "lucide-react";
 
-import { nativeRequest } from "./nativeAuth";
+import { nativeAuthUrl, nativeRequest } from "./nativeAuth";
 
 export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [codeRequired, setCodeRequired] = useState(true);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() =>
+    new URLSearchParams(location.search).get("telegram") === "failed"
+      ? "Не удалось войти через Telegram. Проверьте, что этот аккаунт связан с FinOps."
+      : ""
+  );
+  const [telegramEnabled, setTelegramEnabled] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [help, setHelp] = useState<"telegram" | "register" | "recovery" | null>(null);
 
@@ -22,9 +27,10 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
         if (response.status === 401) {
           const policy = await nativeRequest("policy", { signal: controller.signal });
           if (policy.ok) {
-            const { code_required } = await policy.json();
+            const { code_required, telegram_enabled } = await policy.json();
             if (controller.signal.aborted) return;
             setCodeRequired(code_required !== false);
+            setTelegramEnabled(telegram_enabled === true);
           }
           setAvailable(true);
         }
@@ -119,10 +125,13 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
           </fieldset>
         </form>}
         {available && <>
-          <button className="welcome-telegram" type="button" onClick={() => setHelp("telegram")}>
-            <Send aria-hidden="true" size={18} />
-            Войти через Telegram
-          </button>
+          {telegramEnabled
+            ? <a className="welcome-telegram" href={nativeAuthUrl("telegram")}>
+                <Send aria-hidden="true" size={18} />Войти через Telegram
+              </a>
+            : <button className="welcome-telegram" type="button" onClick={() => setHelp("telegram")}>
+                <Send aria-hidden="true" size={18} />Войти через Telegram
+              </button>}
           <div className="native-login-return">
             <button type="button" onClick={() => setHelp("register")}>Зарегистрироваться</button>
             <button type="button" onClick={() => setHelp("recovery")}>Восстановить пароль</button>

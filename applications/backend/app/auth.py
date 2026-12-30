@@ -95,12 +95,17 @@ def verify_browser_access(
     if identity is None:
         raise HTTPException(401, "Sign-in required", headers={"Cache-Control": "private, no-store"})
     user_id, issued_at = identity
-    password_only = token.startswith("p.")
+    if token.startswith("t."):
+        methods, assurance = ["federated"], "0"
+    elif token.startswith("p."):
+        methods, assurance = ["pwd"], "1"
+    else:
+        methods, assurance = ["pwd", "otp"], "2"
     return {
         "azp": "finops-web", "native_user_id": user_id, "auth_time": issued_at,
         "sid": sha256(("admin-session:" + token).encode()).hexdigest(),
-        "amr": ["pwd"] if password_only else ["pwd", "otp"],
-        "acr": "1" if password_only else "2",
+        "amr": methods,
+        "acr": assurance,
     }
 
 

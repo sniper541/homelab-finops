@@ -51,7 +51,7 @@
 .welcome-sign-in:focus-visible,.welcome-telegram:focus-visible { outline:2px solid #edf4fb; outline-offset:4px; }
 .welcome-sign-in:disabled,.welcome-telegram:disabled { cursor:wait; opacity:.75; }
 .welcome-sign-in svg { width:20px; height:20px; }
-.welcome-telegram { margin-top:12px; border:1px solid #bddfff40; color:#c6e7ff; background:transparent; cursor:pointer; }
+.welcome-telegram { margin-top:12px; border:1px solid #bddfff40; color:#c6e7ff; text-decoration:none; background:transparent; cursor:pointer; }
 .welcome-telegram:hover:not(:disabled) { background:#a5d9ff14; border-color:#a5d9ff; }
 @media(prefers-reduced-motion:reduce) { .welcome-auth,.welcome-auth::before,.welcome-auth::after { transition:none; } }
 

@@ -1,7 +1,11 @@
 const base = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(/\/+$/, "");
 
+export function nativeAuthUrl(path: string) {
+  return `${base}/auth/native/${path}`;
+}
+
 export function nativeRequest(path: string, options: RequestInit = {}) {
-  return fetch(`${base}/auth/native/${path}`, {
+  return fetch(nativeAuthUrl(path), {
     ...options, credentials: "include", cache: "no-store", redirect: "error"
   });
 }

@@ -106,6 +106,18 @@ spec:
                   name: finops-native-auth
                   key: FINOPS_NATIVE_LOGIN
                   optional: true
+            - name: FINOPS_TELEGRAM_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: finops-telegram-login
+                  key: FINOPS_TELEGRAM_CLIENT_ID
+                  optional: true
+            - name: FINOPS_TELEGRAM_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: finops-telegram-login
+                  key: FINOPS_TELEGRAM_CLIENT_SECRET
+                  optional: true
             - name: OWNER_PIN_FILE
               value: /etc/finops/owner/finops-owner.sha256
             - name: METRICS_PORT

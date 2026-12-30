@@ -174,3 +174,62 @@ async def test_native_owner_needs_role_pin_fresh_session_and_origin(
     assert (await client.get(url, headers=_ORIGIN)).status_code == 403
     assert (await client.post(f"{_ROOT}/logout", headers=_ORIGIN)).status_code == 204
     assert (await client.get(url, headers=_ORIGIN)).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthentication(
+    client, login_data, monkeypatch, issue_token,
+):
+    from urllib.parse import parse_qs, urlsplit
+
+    from app import auth, native_telegram
+
+    user_id, _ = login_data
+    monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
+    monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+    monkeypatch.setenv("FINOPS_TELEGRAM_CLIENT_ID", "123")
+    monkeypatch.setenv("FINOPS_TELEGRAM_CLIENT_SECRET", "synthetic-client-secret")
+    monkeypatch.setattr(native_telegram, "_JWKS", auth.jwks_client)
+
+    def signed_token(account):
+        return issue_token(
+            "different-from-telegram-id", id=account, aud="123",
+            iss=native_telegram.ISSUER, iat=int(time.time()),
+        )
+
+    exchanges = []
+
+    def exchange(code, verifier, client_id):
+        exchanges.append(code)
+        assert verifier and client_id == "123"
+        return signed_token(20202 if code == "no-web-credential" else 10101)
+
+    monkeypatch.setattr(native_telegram, "_exchange", exchange)
+
+    async def start():
+        response = await client.get(f"{_ROOT}/telegram")
+        assert response.status_code == 307
+        target = urlsplit(response.headers["location"])
+        assert target.hostname == "oauth.telegram.org"
+        query = parse_qs(target.query)
+        assert query["code_challenge_method"] == ["S256"]
+        return query["state"][0]
+
+    await start()
+    rejected = await client.get(f"{_ROOT}/telegram/callback", params={"state": "wrong", "code": "fake"})
+    assert rejected.headers["location"].endswith("/?telegram=failed")
+    assert not exchanges
+
+    state = await start()
+    unlinked = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "no-web-credential"})
+    assert unlinked.headers["location"].endswith("/?telegram=failed")
+
+    state = await start()
+    logged_in = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "matched"})
+    assert logged_in.headers["location"] == _ORIGIN["Origin"] + "/"
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    status = await client.get("/admin/session-check")
+    assert status.status_code == 200 and not status.json()["recent_password"]
+    assert not status.json()["recent_mfa"]
+    monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401

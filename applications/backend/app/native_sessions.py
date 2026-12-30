@@ -20,23 +20,30 @@ def password_only_enabled() -> bool:
     return os.getenv("FINOPS_NATIVE_PASSWORD_ONLY") == "enabled"
 
 
+def telegram_login_enabled() -> bool:
+    return bool(login_enabled_for_browser() and password_only_enabled()
+                and os.getenv("FINOPS_TELEGRAM_CLIENT_ID")
+                and os.getenv("FINOPS_TELEGRAM_CLIENT_SECRET"))
+
+
 def require_web_origin(request: Request):
     allowed = os.getenv("FINOPS_NATIVE_WEB_ORIGIN", "https://app.sniper541.com")
     if not allowed.startswith("https://") or request.headers.getlist("origin") != [allowed]:
         raise HTTPException(403, "Invalid Web origin", headers={"Cache-Control": "private, no-store"})
 
 
-_TOKEN_PATTERN = re.compile(r"(?:p\.)?[A-Za-z0-9_-]{43}")
+_TOKEN_PATTERN = re.compile(r"(?:[pt]\.)?[A-Za-z0-9_-]{43}")
 
 
 def issue_session(
-    conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False,
+    conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False, telegram: bool = False,
 ) -> str | None:
     """Issue a session for an active profile with a verified native credential."""
     if lifetime <= timedelta(0):
         raise ValueError("Session lifetime must be positive")
 
-    token = ("p." if password_only else "") + token_urlsafe(32)
+    prefix = "t." if telegram else "p." if password_only else ""
+    token = prefix + token_urlsafe(32)
     result = conn.execute(
         """
         INSERT INTO public.native_auth_sessions (token_digest, user_id, expires_at)
@@ -52,7 +59,11 @@ def issue_session(
 
 def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
     """Resolve a live session to the existing FinOps user ID."""
-    if not _TOKEN_PATTERN.fullmatch(token) or (token.startswith("p.") and not password_only_enabled()):
+    if not _TOKEN_PATTERN.fullmatch(token):
+        return None
+    if token.startswith("p.") and not password_only_enabled():
+        return None
+    if token.startswith("t.") and not telegram_login_enabled():
         return None
 
     row = conn.execute(
@@ -63,8 +74,9 @@ def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
         JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
         WHERE s.token_digest = %s AND s.revoked_at IS NULL
           AND s.expires_at > statement_timestamp() AND c.email_verified_at IS NOT NULL
+          AND (NOT %s OR u.telegram_id IS NOT NULL)
         """,
-        (sha256(token.encode("ascii")).digest(),),
+        (sha256(token.encode("ascii")).digest(), token.startswith("t.")),
     ).fetchone()
     return row
 
