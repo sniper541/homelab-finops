@@ -41,7 +41,7 @@ case "$1" in
     exec "$(dirname "$0")/backup_grafana.sh" verify
     ;;
   restore)
-    [[ "$#" == 2 && "$2" =~ ^docker\.io/library/postgres@sha256:[a-f0-9]{64}$ ]]
+    [[ "$#" -ge 2 && "$#" -le 3 && "$2" =~ ^docker\.io/library/postgres@sha256:[a-f0-9]{64}$ ]]
     phase=read
     trap 'printf "FINOPS_RESTORE_PHASE=%s\n" "$phase" >&2' ERR
     IFS= read -r roles
@@ -49,7 +49,9 @@ case "$1" in
     container=$(docker run --rm --detach --pull=never --network=none --cpus=1 --memory=1g \
       --tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,size=2g \
       -e POSTGRES_USER=finops -e POSTGRES_DB=postgres -e POSTGRES_HOST_AUTH_METHOD=trust "$2")
-    trap 'docker stop -t 2 "$container" >/dev/null' EXIT
+    api_container=
+    trap 'if [[ -n "$api_container" ]]; then docker stop -t 2 "$api_container" >/dev/null; fi
+          docker stop -t 2 "$container" >/dev/null' EXIT
     phase=startup
     timeout 60 bash -c '
       until docker exec "$1" pg_isready -q -h 127.0.0.1 -U finops; do sleep 1; done
@@ -92,6 +94,42 @@ BEGIN
 END $$;
 SELECT version_num FROM public.alembic_version;
 SQL
+    if [[ "$#" == 3 && "$3" == with-api ]]; then
+      phase=api
+      api_image=$(production get deployment finops-api -o 'jsonpath={.spec.template.spec.containers[0].image}')
+      [[ "$api_image" =~ ^ghcr\.io/sniper541/finops-api:[a-f0-9]{40}$ ]]
+      sql finops >/dev/null <<'SQL'
+CREATE ROLE finops_dr_probe LOGIN;
+GRANT finops_runtime TO finops_dr_probe;
+SQL
+      api_container=$(docker run --rm --detach --pull=never --network "container:$container"         --cpus=1 --memory=256m --read-only --tmpfs /tmp:rw,nosuid,nodev,size=16m         -e POSTGRES_HOST=127.0.0.1 -e POSTGRES_USER=finops_dr_probe -e POSTGRES_PASSWORD=isolated-trust         "$api_image")
+      docker exec "$api_container" python -c '
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+base = "http://127.0.0.1:8000"
+deadline = time.monotonic() + 30
+while True:
+    try:
+        with urlopen(base + "/health/ready", timeout=2) as ready:
+            assert ready.status == 200
+        break
+    except (OSError, URLError):
+        if time.monotonic() >= deadline:
+            raise
+        time.sleep(0.5)
+
+try:
+    urlopen(base + "/wallets", timeout=2).close()
+except HTTPError as error:
+    if error.code != 401:
+        raise
+else:
+    raise RuntimeError("Protected endpoint accepted an anonymous request")
+'
+      printf 'api-ok\n'
+    fi
     ;;
   status)
     case "$2" in

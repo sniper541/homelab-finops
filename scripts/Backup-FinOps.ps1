@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory)]
     [string] $Root,
-    [string] $RestoreFrom
+    [string] $RestoreFrom,
+    [switch] $ApiProbe,
+    [switch] $PruneExpired
 )
 
 Set-StrictMode -Version Latest
@@ -42,7 +44,7 @@ function Invoke-BackupSsh {
         [void] $process.WaitForExitAsync($deadline.Token).GetAwaiter().GetResult()
         $diagnostic = $errors.GetAwaiter().GetResult()
         if ($process.ExitCode -ne 0) {
-            if ($diagnostic -cmatch '(?m)^FINOPS_RESTORE_PHASE=(read|container|startup|roles|database|checks)\r?$') {
+            if ($diagnostic -cmatch '(?m)^FINOPS_RESTORE_PHASE=(read|container|startup|roles|database|checks|api)\r?$') {
                 [Console]::Error.WriteLine("Isolated restore failed during: $($Matches[1]).")
             }
             if ($Operation.StartsWith('restore ') -and $diagnostic -cmatch '(?m)^psql:[^\r\n]*?ERROR:\s+([0-9A-Z]{5})\s*$') {
@@ -132,15 +134,49 @@ function Test-ProtectedGeneration {
     try {
         $roleHeader = [Text.Encoding]::ASCII.GetBytes([Convert]::ToBase64String($roles) + [char]10)
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        $response = Invoke-BackupSsh "restore $image" @($roleHeader, $database)
-        $revision = [Text.Encoding]::ASCII.GetString($response).Trim()
+        $operation = "restore $image"
+        if ($ApiProbe) { $operation += ' with-api' }
+        $response = Invoke-BackupSsh $operation @($roleHeader, $database)
+        $lines = [Text.Encoding]::ASCII.GetString($response).Trim() -split '\r?\n'
+        $revision = $lines[0]
+        if ($ApiProbe -and ($lines.Count -ne 2 -or $lines[1] -cne 'api-ok')) {
+            throw 'Isolated API startup was not verified.'
+        }
         if ($revision -cnotmatch '^[0-9a-f]{12}$') { throw 'Unexpected restored database revision.' }
-        return @{ revision = $revision; restore_seconds = [Math]::Ceiling($timer.Elapsed.TotalSeconds) }
+        return @{ revision = $revision; restore_seconds = [Math]::Ceiling($timer.Elapsed.TotalSeconds); api_verified = [bool] $ApiProbe }
     }
     finally {
         [Array]::Clear($roles)
         [Array]::Clear($database)
         if (Test-Path variable:roleHeader) { [Array]::Clear($roleHeader) }
+    }
+}
+
+function Remove-ExpiredGenerations {
+    param([string] $Directory)
+    $files = @('roles.dpapi', 'finops.dpapi', 'gitops.dpapi', 'grafana.dpapi', 'manifest.json')
+    $complete = Get-ChildItem -LiteralPath $Directory -Directory | Where-Object {
+        $_.Name -cmatch '^stage28-[0-9]{8}T[0-9]{9}Z$' -and
+            -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    } | ForEach-Object {
+        $contents = @(Get-ChildItem -LiteralPath $_.FullName -Force)
+        if ($contents.Count -ne $files.Count -or @($contents | Where-Object {
+            $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -cnotin $files
+        }).Count) { return }
+        $manifest = Get-Content -Raw -LiteralPath (Join-Path $_.FullName 'manifest.json') | ConvertFrom-Json
+        if ($manifest.verified_utc -and $manifest.verification.revision -and $manifest.verification.grafana_restore_seconds) {
+            $_
+        }
+    } | Sort-Object Name -Descending
+
+    foreach ($generation in ($complete | Select-Object -Skip 14)) {
+        $time = [DateTimeOffset]::ParseExact($generation.Name, "'stage28-'yyyyMMdd'T'HHmmssfff'Z'",
+            [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal)
+        if ($time -ge [DateTimeOffset]::UtcNow.AddDays(-14)) { continue }
+        foreach ($file in $files) {
+            Remove-Item -LiteralPath (Join-Path $generation.FullName $file)
+        }
+        [IO.Directory]::Delete($generation.FullName, $false)
     }
 }
 
@@ -207,6 +243,10 @@ try {
     [System.IO.Directory]::Move($directory, (Join-Path $backupRoot.FullName $name))
     $step = 'record successful check'
     [void] (Invoke-BackupSsh 'status success')
+    if ($PruneExpired) {
+        $step = 'apply retention'
+        Remove-ExpiredGenerations $backupRoot.FullName
+    }
     Write-Output "Verified $name. PostgreSQL restore took $($check.restore_seconds) s."
 }
 catch {

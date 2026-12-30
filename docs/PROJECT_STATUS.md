@@ -2,6 +2,8 @@
 
 ## Текущий этап — [28 · Backup и Disaster Recovery](ROADMAP_DETAILS.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
+Этап 28. Планировщик Windows создал внешнюю копию PostgreSQL, Grafana и GitOps на E:. Повторное восстановление из неё до готовности изолированного API заняло 6 с. Последний результат подтверждён в production PostgreSQL и Prometheus. Для холодного запуска без исходного кластера уточняется отдельное хранение рабочих секретов. [Порядок восстановления](BACKUP_RESTORE.md).
+
 ### Результаты поставок
 
 - **Keycloak выведен 30.12.2026.** Владелец проверил FinOps и «Сводку», локального администратора Grafana и дашборд, повторный вход Sniper Hub и прежние записи. FinOps Web, API и бот работают на be49071, Hub на e1ffba9. После остановки и удаления проверены страницы входа, закрытые API, готовность приложений и база Grafana. Удалены namespace, БД и роль Keycloak, OAuth-секрет Grafana и обнаруженные образы Docker.
