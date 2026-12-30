@@ -144,7 +144,7 @@ async def test_native_owner_needs_role_pin_fresh_session_and_origin(
     from hashlib import sha256
     from app import administration as admin
 
-    user_id, _ = login_data
+    user_id, totp = login_data
     monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
     monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
     pin = tmp_path / "finops-owner.sha256"
@@ -167,7 +167,16 @@ async def test_native_owner_needs_role_pin_fresh_session_and_origin(
     pin.write_text(admin.pair_code(sub, users[0]["telegram_id"]))
     monkeypatch.delenv("FINOPS_ADMIN_PASSWORD_ONLY")
     assert (await client.get(url, headers=_ORIGIN)).status_code == 403
-    monkeypatch.setenv("FINOPS_ADMIN_PASSWORD_ONLY", "enabled")
+    monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 401
+    credentials = {"email": _EMAIL, "password": _PASSWORD}
+    assert (await client.post(f"{_ROOT}/login", headers=_ORIGIN, json=credentials)).status_code == 401
+    login = await client.post(f"{_ROOT}/login", headers=_ORIGIN,
+                              json={**credentials, "code": totp.now()})
+    assert login.status_code == 204
+    assert (await client.get(url, headers=_ORIGIN)).status_code == 200
+    status = (await client.get("/admin/session-check", headers=_ORIGIN)).json()
+    assert status["owner"] and status["recent_mfa"]
     with get_connection() as conn:
         conn.execute("UPDATE native_auth_sessions SET issued_at=now()-interval '6 minutes' WHERE user_id=%s",
                      (user_id,))
@@ -268,10 +277,20 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     assert status.status_code == 200 and not status.json()["recent_password"]
     assert not status.json()["recent_mfa"]
     monkeypatch.delenv("FINOPS_NATIVE_PASSWORD_ONLY")
-    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    monkeypatch.delenv("FINOPS_ADMIN_PASSWORD_ONLY")
+    assert (await client.get(f"{_ROOT}/policy")).json() == {
+        "code_required": True, "telegram_enabled": True,
+    }
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
 
-    monkeypatch.setenv("FINOPS_NATIVE_PASSWORD_ONLY", "enabled")
-    assert (await client.get(f"{_ROOT}/session")).status_code == 200
+    state = await start()
+    logged_in = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "matched"})
+    assert logged_in.headers["location"] == _ORIGIN["Origin"] + "/"
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    status = await client.get("/admin/session-check")
+    assert status.status_code == 200 and not status.json()["recent_mfa"]
+    assert (await client.get("/admin/summary", headers=_ORIGIN)).status_code == 403
     monkeypatch.setenv("FINOPS_TELEGRAM_LOGIN", "disabled")
+    assert (await client.get(f"{_ROOT}/policy")).json() == {"code_required": True}
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
     assert (await client.get(f"{_ROOT}/telegram")).status_code == 404
