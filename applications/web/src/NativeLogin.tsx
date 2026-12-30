@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, EyeOff, Send, Wallet } from "lucide-react";
 
+import { EntryGlassButton, EntryGlassCard } from "./EntryGlass";
 import { nativeAuthUrl, nativeRequest } from "./nativeAuth";
 
 export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
@@ -91,13 +92,13 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       <section className="welcome-story" aria-labelledby="welcome-title">
         <h1 id="welcome-title">Ваши финансы.<br /><span>В ясной картине.</span></h1>
         <p>Записывайте доходы и расходы, следите за остатками на счетах и смотрите, на что уходят деньги.</p>
-        <div className="welcome-ledger" aria-label="Возможности FinOps">
+        <EntryGlassCard><div className="welcome-ledger" aria-label="Возможности FinOps">
           <div><Wallet aria-hidden="true" /><span>Баланс</span><span>Остатки на счетах</span></div>
           <div><ChartNoAxesCombined aria-hidden="true" /><span>Аналитика</span><span>Доходы и расходы</span></div>
           <div><ArrowUpRight aria-hidden="true" /><span>История</span><span>Все операции</span></div>
-        </div>
+        </div></EntryGlassCard>
       </section>
-      <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending}>
+      <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending} data-glass-skip="">
         <h2 id="native-login-title">Вход в FinOps</h2>
         <p className="welcome-auth-description">Войдите, чтобы вернуться к своим финансам.</p>
         {message && <p className="welcome-error" role="alert">{message}</p>}
@@ -121,7 +122,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
               Шестизначный код из приложения
               <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
             </label>}
-            <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
+            <EntryGlassButton className="welcome-sign-in" type="submit" disabled={pending}>{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></EntryGlassButton>
           </fieldset>
         </form>}
         {available && <>

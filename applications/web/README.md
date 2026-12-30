@@ -15,3 +15,9 @@ A 403 with the specific unlinked-profile response offers the bot proof screen, n
 UTF-8, до 128 КиБ и 100 строк данных. Заголовок date;type;category;amount;description. Разделитель точка с запятой. Дата ГГГГ-ММ-ДД, вид income или expense, существующая активная категория с точным названием, положительная сумма до копеек и необязательный комментарий. Дата фиксируется в полдень по профилю. Перед записью проверить весь список. Предпросмотр действует 10 минут. Отмена не создаёт проводок. В БД остаётся техническая квитанция, файл не сохраняется.
 
 Overview requires API b24e17f or newer. The hero uses /wallets/totals per currency for active accounts. Analytics uses /reports/period with details=true. The chart pages through up to 36 active intervals per currency. The list of 100 recent records is independent from report calculations.
+
+### Liquid Glass
+
+Файлы в `src/components/liquid-glass` взяты из [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b) (MIT). `@ui-sdk/core` и `@ui-sdk/react` зафиксированы на 0.1.0-beta.13 (Apache-2.0). Лицензии копируются в `/licenses/` при сборке.
+
+Пилот используется на экране входа. На узком экране, при reduced motion, reduced transparency или forced colors используются обычные HTML-элементы. Без WebGL2 оригинальные компоненты сохраняют CSS-оформление. Tailwind собирает только классы поставщика и не подключает Preflight.

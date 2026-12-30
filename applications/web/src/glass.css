@@ -1,0 +1,27 @@
+@layer theme, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components/liquid-glass";
+
+.entry-glass-card {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #bddfff40;
+  border-radius: 20px;
+  padding-inline: 16px;
+  background: #142333;
+}
+
+.entry-glass-card .welcome-ledger {
+  margin-top: 0;
+}
+
+.entry-glass-card .welcome-ledger > div:last-child {
+  border-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .entry-glass-card {
+    display: none;
+  }
+}

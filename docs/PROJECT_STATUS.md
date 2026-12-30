@@ -2,7 +2,7 @@
 
 ## Текущий этап и следующий шаг
 
-Следующий этап разработки — [27C · Liquid Glass](ROADMAP_DETAILS.md#stage-27c). Результаты перехода с Kafka, Vault и Keycloak собраны в [архиве](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
+В работе [27C · Liquid Glass](ROADMAP_DETAILS.md#stage-27c). Пилот кнопки и карточки экрана входа собран в отдельной ветке. Перед расширением на переключатели, меню, выбор и диалоги нужен замер на реальном слабом устройстве: в Chromium со SwiftShader p95 интервала кадров достиг 150 мс после прогрева. Сокращённый режим дал 16,7 мс. [Условия проверки](TESTING.md#liquid-glass-pilot). Результаты перехода с Kafka, Vault и Keycloak собраны в [архиве](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
 
 ### Результаты поставок
 
