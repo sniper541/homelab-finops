@@ -1,4 +1,6 @@
 """Profile budgets are isolated and shared by linked clients."""
+import asyncio
+
 import pytest
 from fastapi import HTTPException
 
@@ -85,6 +87,45 @@ async def test_registration_quota_and_lock_preserve_existing_profiles(client, us
     assert limited.status_code == 429
     assert limited.headers["Retry-After"] == "60"
     assert (await register(users[1]["telegram_id"])).status_code == 200
+
+
+@pytest.mark.anyio
+async def test_registration_burst_respects_shared_quota(client, users, issue_token, monkeypatch):
+    from app import registration
+    from app.database import get_connection
+
+    monkeypatch.setattr(registration, "REGISTRATIONS_PER_HOUR", 3)
+    token = issue_token(azp=auth.BOT_CLIENT_ID,
+                        resource_access={auth.KEYCLOAK_AUDIENCE: {"roles": ["telegram-bot"]}})
+    with get_connection() as db:
+        db.execute("UPDATE users SET created_at=now()-interval '2 hours'")
+
+    async def register(telegram_id):
+        return await client.post("/bot/users/register", json={},
+                                 headers={"Authorization": "Bearer " + token,
+                                          "X-Telegram-User-ID": str(telegram_id)})
+
+    candidates = list(range(30300, 30308))
+    responses = await asyncio.gather(*(register(candidate) for candidate in candidates * 2))
+    assert {response.status_code for response in responses} == {200, 429}
+    successful = {}
+    for candidate, response in zip(candidates * 2, responses):
+        if response.status_code == 200:
+            assert response.json()["id"] == successful.setdefault(candidate, response.json()["id"])
+        else:
+            assert response.headers["Retry-After"] in {"2", "60"}
+
+    # Requests racing for the global admission lock can retry after it is released.
+    for candidate in candidates:
+        response = await register(candidate)
+        if response.status_code == 200:
+            assert response.json()["id"] == successful.setdefault(candidate, response.json()["id"])
+        else:
+            assert response.status_code == 429
+            assert response.headers["Retry-After"] == "60"
+    assert len(successful) == 3
+    with get_connection() as db:
+        assert db.execute("SELECT count(*) FROM users").fetchone()[0] == len(users) + 3
 
 
 @pytest.mark.anyio
