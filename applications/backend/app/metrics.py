@@ -80,8 +80,26 @@ class ProfileCollector:
             yield metric
 
 
+class ReminderHealthCollector:
+    def describe(self):
+        yield GaugeMetricFamily("finops_reminders_duplicate_guarded", "Due reminders protected by an existing claim")
+        yield GaugeMetricFamily("finops_reminders_oldest_unconfirmed_seconds", "Age of oldest unconfirmed active claim")
+        yield GaugeMetricFamily("finops_reminders_oldest_unclaimed_seconds", "Delay of oldest eligible unclaimed reminder")
+
+    def collect(self):
+        try:
+            with get_connection() as conn:
+                health = conn.execute("SELECT * FROM public.finops_recurring_reminder_health()").fetchone()
+        except (DatabaseUnavailable, psycopg.Error):
+            return
+        for metric, value in zip(self.describe(), health):
+            metric.add_metric([], max(value, 0))
+            yield metric
+
+
 REGISTRY.register(BackupCheckCollector())
 REGISTRY.register(ProfileCollector())
+REGISTRY.register(ReminderHealthCollector())
 
 
 @asynccontextmanager

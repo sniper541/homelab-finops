@@ -196,6 +196,12 @@ async def test_reminder_claim_survives_missing_receipt(client, users, issue_toke
                    cadence="month", first_due=today.isoformat(), remind_days=0)
     assert (await client.post("/plans/rules", headers=key(web), json=payload)).status_code == 200
 
+    health_query = "SELECT * FROM public.finops_recurring_reminder_health()"
+    with get_connection() as db:
+        guarded, unconfirmed_age, unclaimed_delay = db.execute(health_query).fetchone()
+        assert (guarded, unconfirmed_age) == (0, 0)
+        assert unclaimed_delay >= 0
+
     path = "/bot/plans/reminders/claim"
     assert (await client.post(path, headers=web)).status_code == 403
     pair = await asyncio.gather(*(client.post(path, headers=bot) for _ in range(2)))
@@ -205,11 +211,16 @@ async def test_reminder_claim_survives_missing_receipt(client, users, issue_toke
     assert (await client.post(path, headers=bot)).json() == []
     with get_connection() as db:
         assert db.execute("SELECT sent_at IS NULL FROM recurring_reminders").fetchone()[0]
+        guarded, unconfirmed_age, unclaimed_delay = db.execute(health_query).fetchone()
+        assert guarded == 1
+        assert unconfirmed_age > 0
+        assert unclaimed_delay == 0
     sent = f"/bot/plans/reminders/{claim['claim_id']}/sent"
     for _ in range(2):
         assert (await client.post(sent, headers=bot)).status_code == 204
     with get_connection() as db:
         assert db.execute("SELECT sent_at IS NOT NULL FROM recurring_reminders").fetchone()[0]
+        assert db.execute(health_query).fetchone() == (1, 0, 0)
         assert db.execute("SELECT count(*) FROM transactions").fetchone()[0] == 0
 
 

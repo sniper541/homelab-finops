@@ -170,6 +170,11 @@ def main():
               ('sum by(result) (rate(finops_bot_reminder_total[$__rate_interval]))', '{{result}}')),
         chart('Напоминания · задержка после выдачи · p95', 's',
               ('histogram_quantile(0.95, sum by(le) (rate(finops_bot_reminder_delivery_duration_seconds_bucket[$__rate_interval])))', 'p95')),
+        stat('Напоминания под защитой от дублей', 'max(finops_reminders_duplicate_guarded)',
+             description='Активные напоминания, для которых повторная выдача исключена сохранённой заявкой.'),
+        chart('Напоминания · ожидание выдачи или подтверждения', 's',
+              ('max(finops_reminders_oldest_unclaimed_seconds)', 'Ожидание выдачи'),
+              ('max(finops_reminders_oldest_unconfirmed_seconds)', 'Ожидание подтверждения')),
     ])
     edge='traefik_service_requests_total{service=~"$service"}'
     dashboard('edge-web', '04 Веб-трафик и HTTPS', 'Весь внешний трафик проходит через Traefik. Выберите сервис, чтобы проверить его нагрузку, ошибки и время ответа.', [
