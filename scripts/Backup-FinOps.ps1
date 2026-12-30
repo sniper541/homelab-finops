@@ -3,7 +3,9 @@ param(
     [string] $Root,
     [string] $RestoreFrom,
     [switch] $ApiProbe,
-    [switch] $PruneExpired
+    [switch] $PruneExpired,
+    [switch] $CaptureSecrets,
+    [string] $CheckSecretsFrom
 )
 
 Set-StrictMode -Version Latest
@@ -152,6 +154,20 @@ function Test-ProtectedGeneration {
     }
 }
 
+function Test-ProtectedSecrets {
+    param([string] $Directory)
+    $hash = (Get-Content -Raw -LiteralPath (Join-Path $Directory 'sha256.txt')).Trim()
+    if ($hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Invalid secret archive checksum.' }
+    $bytes = Read-ProtectedBackup (Join-Path $Directory 'secrets.dpapi') $hash
+    try {
+        $result = Invoke-BackupSsh 'verify-secrets' @(,$bytes)
+        if ([Text.Encoding]::ASCII.GetString($result).Trim() -cne 'secrets-ok') {
+            throw 'Isolated secret import failed.'
+        }
+    }
+    finally { [Array]::Clear($bytes) }
+}
+
 function Remove-ExpiredGenerations {
     param([string] $Directory)
     $files = @('roles.dpapi', 'finops.dpapi', 'gitops.dpapi', 'grafana.dpapi', 'manifest.json')
@@ -163,10 +179,17 @@ function Remove-ExpiredGenerations {
         if ($contents.Count -ne $files.Count -or @($contents | Where-Object {
             $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $_.Name -cnotin $files
         }).Count) { return }
-        $manifest = Get-Content -Raw -LiteralPath (Join-Path $_.FullName 'manifest.json') | ConvertFrom-Json
-        if ($manifest.verified_utc -and $manifest.verification.revision -and $manifest.verification.grafana_restore_seconds) {
+        try {
+            $manifest = Get-Content -Raw -LiteralPath (Join-Path $_.FullName 'manifest.json') | ConvertFrom-Json -AsHashtable
+            if (-not ($manifest.verified_utc -and $manifest.verification.revision -and
+                      $manifest.verification.grafana_restore_seconds)) { return }
+            foreach ($archive in @('roles', 'finops', 'gitops', 'grafana')) {
+                $actual = (Get-FileHash -LiteralPath (Join-Path $_.FullName "$archive.dpapi") -Algorithm SHA256).Hash
+                if ($actual -cne $manifest.sha256[$archive]) { return }
+            }
             $_
         }
+        catch { return }
     } | Sort-Object Name -Descending
 
     foreach ($generation in ($complete | Select-Object -Skip 14)) {
@@ -185,6 +208,34 @@ try {
     $backupRoot = Get-Item -LiteralPath $Root
     if (-not $backupRoot.PSIsContainer -or ($backupRoot.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Backup destination must be an existing directory.'
+    }
+    if (($CaptureSecrets -or $CheckSecretsFrom) -and ($RestoreFrom -or $ApiProbe -or $PruneExpired -or
+            ($CaptureSecrets -and $CheckSecretsFrom))) {
+        throw 'Secret backup modes must be used separately from data backup and retention.'
+    }
+    if ($CheckSecretsFrom) {
+        $step = 'verify saved secrets'
+        Test-ProtectedSecrets (Get-Item -LiteralPath $CheckSecretsFrom).FullName
+        Write-Output 'Verified secret archive import in isolation.'
+        exit 0
+    }
+    if ($CaptureSecrets) {
+        $step = 'collect and encrypt allowed secrets'
+        $name = [DateTimeOffset]::UtcNow.ToString("'secrets-'yyyyMMdd'T'HHmmssfff'Z'")
+        $directory = Join-Path $backupRoot.FullName "$name.partial"
+        [void] (New-Item -Path $directory -ItemType Directory)
+        $secrets = Invoke-BackupSsh 'secrets'
+        try {
+            $hash = Save-ProtectedBackup (Join-Path $directory 'secrets.dpapi') $secrets
+            Set-Content -LiteralPath (Join-Path $directory 'sha256.txt') -Value $hash
+        }
+        finally { [Array]::Clear($secrets) }
+        $step = 'verify isolated secret import'
+        Test-ProtectedSecrets $directory
+        $step = 'publish verified secret archive'
+        [System.IO.Directory]::Move($directory, (Join-Path $backupRoot.FullName $name))
+        Write-Output "Verified $name."
+        exit 0
     }
     if ($RestoreFrom) {
         $step = 'verify saved generation'
@@ -250,7 +301,7 @@ try {
     Write-Output "Verified $name. PostgreSQL restore took $($check.restore_seconds) s."
 }
 catch {
-    if (-not $RestoreFrom) {
+    if (-not ($RestoreFrom -or $CaptureSecrets -or $CheckSecretsFrom)) {
         try { [void] (Invoke-BackupSsh 'status failure') } catch {}
     }
     # Remote failure details and exception data may contain production material.

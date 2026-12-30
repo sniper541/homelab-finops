@@ -1,8 +1,8 @@
 # Текущее состояние Homelab FinOps
 
-## Текущий этап — [28 · Backup и Disaster Recovery](ROADMAP_DETAILS.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+## Текущий этап — [29 · Наблюдаемость](ROADMAP_DETAILS.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
-Этап 28. Планировщик Windows создал внешнюю копию PostgreSQL, Grafana и GitOps на E:. Повторное восстановление из неё до готовности изолированного API заняло 6 с. Последний результат подтверждён в production PostgreSQL и Prometheus. Для холодного запуска без исходного кластера уточняется отдельное хранение рабочих секретов. [Порядок восстановления](BACKUP_RESTORE.md).
+Этап 28. На E: работает ежедневная копия PostgreSQL, Grafana и GitOps с автоматической проверкой и удержанием поколений. Согласованные Kubernetes Secrets сохранены отдельно под DPAPI. Из копии проверены готовность API за 6 с и Grafana SQLite за 2 с. [Порядок восстановления](BACKUP_RESTORE.md). Для этапа 29 запрошен отдельный канал уведомлений.
 
 ### Результаты поставок
 

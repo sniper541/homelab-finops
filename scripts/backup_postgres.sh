@@ -131,6 +131,73 @@ else:
       printf 'api-ok\n'
     fi
     ;;
+  secrets)
+    {
+      production get secret finops-api-owner-pin finops-api-postgres-credentials finops-native-auth \
+        finops-telegram-login finops-bot-credentials postgres-secret -o json
+      kubectl --kubeconfig="$HOME/.kube/config" -n monitoring get secret finops-grafana-credentials \
+        finops-postgres-exporter-credentials -o json
+    } | jq -sc '{apiVersion:"v1",kind:"List",items: [.[].items[] |
+      {apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace},type,data}]}'
+    ;;
+  verify-secrets)
+    docker run --rm -i --pull=never --network none --read-only --log-driver none --cap-drop ALL \
+      --security-opt no-new-privileges --user 10001:10001 --memory=64m \
+      --tmpfs /scratch:rw,nosuid,nodev,noexec,size=4m,mode=1777 \
+      docker.io/library/python@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea \
+      python3 -c '
+import base64
+import json
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+expected = {
+    ("finops", "finops-api-owner-pin"): set(),
+    ("finops", "finops-api-postgres-credentials"): set(),
+    ("finops", "finops-native-auth"): {"FINOPS_NATIVE_LOGIN", "FINOPS_TOTP_KEYS"},
+    ("finops", "finops-telegram-login"): {"FINOPS_TELEGRAM_CLIENT_ID", "FINOPS_TELEGRAM_CLIENT_SECRET"},
+    ("finops", "finops-bot-credentials"): {"TELEGRAM_PROXY_SECRET"},
+    ("finops", "postgres-secret"): {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"},
+    ("monitoring", "finops-grafana-credentials"): {"secret-key"},
+    ("monitoring", "finops-postgres-exporter-credentials"): set(),
+}
+try:
+    payload = sys.stdin.buffer.read(1048577)
+    if len(payload) > 1048576:
+        raise ValueError
+    archive = json.loads(payload)
+    if archive["apiVersion"] != "v1" or archive["kind"] != "List":
+        raise ValueError
+    with tempfile.TemporaryDirectory(dir="/scratch") as directory:
+        seen = set()
+        for item in archive["items"]:
+            metadata = item["metadata"]
+            identity = (metadata["namespace"], metadata["name"])
+            data = item["data"]
+            if (identity in seen or set(metadata) != {"name", "namespace"} or item["kind"] != "Secret"
+                    or item["apiVersion"] != "v1" or item["type"] != "Opaque" or not data
+                    or not expected[identity] <= data.keys()):
+                raise ValueError
+            seen.add(identity)
+            target = Path(directory).joinpath(*identity)
+            target.mkdir(parents=True, mode=0o700)
+            for key, encoded in data.items():
+                if not re.fullmatch(r"[a-zA-Z0-9._-]+", key) or key.startswith("."):
+                    raise ValueError
+                contents = base64.b64decode(encoded, validate=True)
+                with (target / key).open("xb") as output:
+                    output.write(contents)
+                if (target / key).read_bytes() != contents:
+                    raise ValueError
+        if seen != expected.keys():
+            raise ValueError
+except Exception:
+    sys.exit(1)
+print("secrets-ok")
+'
+    ;;
   status)
     case "$2" in
       success) restored=true ;;
