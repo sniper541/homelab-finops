@@ -20,4 +20,4 @@ Overview requires API b24e17f or newer. The hero uses /wallets/totals per curren
 
 Файлы в `src/components/liquid-glass` взяты из [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b) (MIT). `@ui-sdk/core` и `@ui-sdk/react` зафиксированы на 0.1.0-beta.13 (Apache-2.0). Лицензии копируются в `/licenses/` при сборке.
 
-CSS включён по умолчанию. На широком экране входа можно включить преломление внизу карточки. На узком экране, при reduced motion, reduced transparency или forced colors используется CSS. При отсутствии WebGL2 компоненты сохраняют CSS-оформление. Tailwind обрабатывает классы поставщика без Preflight. Суммы, таблицы и графики отображаются на спокойном фоне.
+Оформление Liquid Glass на CSS включено по умолчанию на входе и во всех разделах кабинета. На широком экране входа можно включить преломление внизу карточки. На узком экране, при reduced motion, reduced transparency или forced colors используется CSS. При отсутствии WebGL2 компоненты сохраняют CSS-оформление. Tailwind обрабатывает классы поставщика без Preflight. Суммы, таблицы и графики отображаются на спокойном фоне.

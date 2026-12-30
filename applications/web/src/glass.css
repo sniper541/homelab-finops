@@ -79,3 +79,181 @@
     box-shadow: none;
   }
 }
+
+/* The glass is part of the layout. Only navigation and entry need live blur. */
+:where(.app-shell, .welcome-page, .link-page) {
+  --glass-frost: #10243be8;
+  --glass-highlight: #c1eaff64;
+  --glass-shadow: inset 0 1px 0 #e1f4ff34, inset 0 -1px 1px #04122680, 0 16px 38px #02091352;
+  --glass-light: linear-gradient(128deg, #92cfff26 0%, #54a5f41e 30%, transparent 64%, #58dcff14);
+  --glass-canvas: radial-gradient(ellipse at 86% 0%, #255c92 0%, transparent 43%),
+    radial-gradient(ellipse at 12% 54%, #163b64 0%, transparent 54%), #080f1c;
+}
+
+.app-shell,
+.welcome-page,
+.link-page {
+  background: var(--glass-canvas);
+}
+
+.welcome-page .access-scene {
+  background: repeating-linear-gradient(128deg, transparent 0 12%, #84ccff09 13%, transparent 24%),
+    radial-gradient(ellipse at 78% 28%, #428cf46b, transparent 48%);
+}
+
+.app-shell .sidebar,
+.app-shell .bottom-nav,
+.welcome-page .welcome-auth {
+  background: var(--glass-light), #0c1a2ad6;
+  border-color: var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(14px) saturate(135%);
+}
+
+.welcome-page .welcome-auth {
+  border-radius: 30px;
+  background: var(--glass-light), #112239d9;
+}
+
+.welcome-page .welcome-story h1 span {
+  color: #a6ddff;
+}
+
+.welcome-page .entry-glass-card {
+  background: var(--glass-light), var(--glass-frost);
+  border-color: var(--glass-highlight);
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell .content > :is(.holdings, .period-report, .ledger, .planning, .category-library),
+.app-shell .dashboard-grid > .panel,
+.app-shell .personal-data > article,
+.app-shell .ledger dialog,
+.link-page article {
+  min-width: 0;
+  border: 1px solid var(--glass-highlight);
+  border-radius: 22px;
+  background: var(--glass-light), var(--glass-frost);
+  box-shadow: var(--glass-shadow);
+}
+
+.app-shell .content > :is(.holdings, .ledger, .planning),
+.app-shell .dashboard-grid > .panel {
+  padding: clamp(14px, 2.4vw, 30px);
+}
+
+.app-shell .content > .holdings {
+  padding: clamp(18px, 3.4vw, 42px);
+  border-color: #b6e4ff88;
+  background: linear-gradient(118deg, #7fc7ff38, transparent 62%),
+    radial-gradient(ellipse at 100% 0%, #397cc563, transparent 70%), var(--glass-frost);
+}
+
+.app-shell .holdings .balance-value {
+  color: #f0f9ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-shell :is(.period-row, .insight-board, .balance-track, .history-item) {
+  background-color: #0c192be8;
+  border-radius: 14px;
+}
+
+.app-shell .period-row {
+  padding-inline: 12px;
+}
+
+.app-shell :is(.ghost-button, .nav-list a.is-active, .bottom-nav a),
+.welcome-page .welcome-telegram {
+  background: linear-gradient(158deg, #b8e4ff25, #4a9ee415), #12243a;
+  border-color: var(--glass-highlight);
+  box-shadow: inset 0 1px #ccecff35;
+}
+
+.app-shell .primary-button,
+.welcome-page .welcome-sign-in:not([data-glass-host]) {
+  color: #071a2c;
+  background: linear-gradient(165deg, #d0f0ff, #78bdf5);
+  box-shadow: inset 0 1px #f4fcff, 0 4px 12px #02091350;
+}
+
+.app-shell :is(.primary-button, .ghost-button):hover {
+  border-color: #b9e8ff;
+  filter: brightness(1.13);
+}
+
+.app-shell :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
+.welcome-page :is(input:not([type="checkbox"]), textarea) {
+  background-color: #0b182a;
+  border-color: #6186a6;
+}
+
+.app-shell :is(input, select, textarea):focus-visible,
+.welcome-page :is(input, select, textarea):focus-visible {
+  outline: 2px solid #a6dcff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .app-shell .sidebar,
+  .app-shell .bottom-nav,
+  .welcome-page .welcome-auth {
+    backdrop-filter: none;
+    background-color: #102139f5;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :where(.app-shell, .welcome-page, .link-page) {
+    --glass-canvas: #080f1c;
+    --glass-light: none;
+    --glass-highlight: #597b97;
+    --glass-frost: #142333;
+    --glass-shadow: none;
+  }
+
+  .welcome-page .access-scene {
+    display: none;
+  }
+
+  .app-shell .sidebar,
+  .app-shell .bottom-nav,
+  .welcome-page .welcome-auth,
+  .app-shell .content > .holdings {
+    background: var(--glass-frost);
+    backdrop-filter: none;
+  }
+}
+
+@media (max-width: 580px) {
+  .app-shell .sidebar {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+
+  .app-shell .nav-list {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .app-shell .nav-list a {
+    flex-direction: row;
+    padding: 6px 8px;
+  }
+
+  .app-shell .topbar__actions {
+    display: flex;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .app-shell .topbar__actions :is(button, a) {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding-inline: 8px;
+  }
+}

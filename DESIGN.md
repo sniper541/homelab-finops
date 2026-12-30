@@ -1,6 +1,6 @@
 ---
 name: FinOps
-description: Blue light and smoked glass for entry, with a stable financial workspace.
+description: Blue light and smoked glass across entry and the financial workspace.
 colors:
   entry-canvas: "#080d14"
   entry-glass: "#101c286b"
@@ -69,7 +69,7 @@ Pale blue identifies authentication actions and focus. The workspace uses its ex
 
 ### Neutral
 
-The entry canvas is almost black with a blue cast. Translucent glass exposes diagonal light; light text and muted blue-gray text establish hierarchy. Workspace panels use opaque blue surfaces and restrained borders. Reduced transparency substitutes the opaque-glass token.
+The entry canvas is almost black with a blue cast. Translucent glass exposes diagonal light; light text and muted blue-gray text establish hierarchy. Workspace navigation and cards use smoked blue glass, illuminated rims and a layered background. Tables and charts sit on dense matte insets. Reduced transparency substitutes the opaque-glass token.
 
 ### Semantic
 
@@ -91,7 +91,7 @@ The workspace retains its sidebar and responsive navigation. Overview and suppor
 
 ## Elevation & Depth
 
-The parent entry page owns the glass: a faint diagonal highlight, translucent fill, fine border, 14px backdrop blur, and a soft shadow. Embedded forms remain transparent because blur cannot cross document boundaries. The standalone identity panel retains its own glass and 16px blur. Workspace panels use tonal separation and borders instead of moving or glowing on hover.
+The parent entry page owns the glass: a faint diagonal highlight, translucent fill, fine border, 14px backdrop blur, and a soft shadow. Embedded forms remain transparent because blur cannot cross document boundaries. The standalone identity panel retains its own glass and 16px blur. Workspace cards use static diagonal highlights, inset edge reflections, and soft depth. Backdrop blur is limited to entry and navigation and disabled on narrow screens. Optional WebGL refraction is available on wide sign-in screens.
 
 Reduced transparency removes backdrop blur and supplies an opaque panel. Shadow and motion values live in `.impeccable/design.json`; frontmatter owns color, type, spacing, and shape primitives.
 
