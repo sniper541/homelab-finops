@@ -3,9 +3,11 @@ import os
 import time
 from contextlib import asynccontextmanager
 
-from prometheus_client import Counter, Gauge, Histogram, start_http_server
+import psycopg
+from prometheus_client import REGISTRY, Counter, Gauge, Histogram, start_http_server
+from prometheus_client.core import GaugeMetricFamily
 
-from app.database import close_pool, open_pool
+from app.database import DatabaseUnavailable, close_pool, get_connection, open_pool
 
 POOL = Gauge("finops_db_pool", "Pool size, available connections and waiting requests", ["stat"])
 BOT_API_REQUESTS = Counter("finops_bot_authenticated_api_requests_total",
@@ -21,6 +23,31 @@ REQUESTS = Counter("finops_http_requests_total", "Completed API requests", ["met
 DURATION = Histogram("finops_http_request_duration_seconds", "API response duration", ["method", "route"],
                      buckets=(.01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))
 INFLIGHT = Gauge("finops_http_requests_in_flight", "Currently executing API requests")
+
+
+class BackupCheckCollector:
+    def describe(self):
+        yield GaugeMetricFamily("finops_backup_checked_timestamp_seconds", "Time of the last external backup check")
+        yield GaugeMetricFamily("finops_backup_restored", "Whether the last external backup check succeeded")
+
+    def collect(self):
+        try:
+            with get_connection() as conn:
+                check = conn.execute("""
+                    SELECT extract(epoch FROM checked_at), restored FROM public.backup_checks
+                    ORDER BY checked_at DESC LIMIT 1
+                """).fetchone()
+        except (DatabaseUnavailable, psycopg.Error):
+            return
+        if check is not None:
+            timestamp, success = self.describe()
+            timestamp.add_metric([], float(check[0]))
+            success.add_metric([], int(check[1]))
+            yield timestamp
+            yield success
+
+
+REGISTRY.register(BackupCheckCollector())
 
 
 @asynccontextmanager

@@ -75,6 +75,22 @@ spec:
           annotations:
             summary: API p95 response time exceeds one second
             description: Sustained latency with meaningful traffic. Check PostgreSQL and node resource pressure.
+        - alert: FinOpsBackupFailed
+          expr: max(finops_backup_restored) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Последняя внешняя копия FinOps не прошла проверку
+            description: Проверьте Планировщик заданий Windows, наличие диска E и шаг проверки восстановления.
+        - alert: FinOpsBackupCheckStale
+          expr: (time() - max(finops_backup_checked_timestamp_seconds) > 93600) or absent(finops_backup_checked_timestamp_seconds)
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: Нет свежей проверки внешней копии FinOps
+            description: Проверка не проходила более 26 часов или статус недоступен. Проверьте компьютер с внешним архивом, расписание и доступность API.
         - alert: FinOpsPostgreSQLDown
           expr: min(pg_up) == 0 or absent(pg_up)
           for: 2m
