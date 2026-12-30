@@ -109,7 +109,7 @@ def verify_browser_access(
     user_id, issued_at = identity
     if token.startswith("t."):
         methods, assurance = ["federated"], "0"
-    elif token.startswith("p."):
+    elif token.startswith(("p.", "n.")):
         methods, assurance = ["pwd"], "1"
     elif token.startswith("r."):
         methods, assurance = ["pwd"], "1"

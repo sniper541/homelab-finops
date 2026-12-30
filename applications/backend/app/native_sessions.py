@@ -4,12 +4,30 @@ import os
 import re
 from datetime import timedelta
 from hashlib import sha256
+from hmac import compare_digest
+from pathlib import Path
 from secrets import token_urlsafe
 
 from fastapi import HTTPException, Request
 from psycopg import Connection
 
 SESSION_COOKIE = "__Host-finops-session"
+OWNER_PIN = Path(os.getenv("OWNER_PIN_FILE", "/vault/secrets/finops-owner.sha256"))
+
+
+def owner_mfa_only_enabled() -> bool:
+    return os.getenv("FINOPS_NATIVE_OWNER_MFA_ONLY") == "enabled"
+
+
+def native_owner_role(user_id: int, subject, pin: Path | None = None) -> bool | None:
+    try:
+        binding = (pin or OWNER_PIN).with_name("native-owner.sha256").read_bytes().strip()
+    except OSError:
+        return None
+    if not re.fullmatch(rb"[0-9a-f]{64}", binding):
+        return None
+    expected = sha256(f"finops-role-owner-v1|{user_id}|{subject}".encode())
+    return compare_digest(binding, expected.hexdigest().encode())
 
 
 def login_enabled_for_browser() -> bool:
@@ -33,18 +51,26 @@ def require_web_origin(request: Request):
         raise HTTPException(403, "Invalid Web origin", headers={"Cache-Control": "private, no-store"})
 
 
-_TOKEN_PATTERN = re.compile(r"(?:[prt]\.)?[A-Za-z0-9_-]{43}")
+_TOKEN_PATTERN = re.compile(r"(?:[nprt]\.)?[A-Za-z0-9_-]{43}")
 
 
 def issue_session(
     conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False,
-    telegram: bool = False, remembered: bool = False,
+    telegram: bool = False, remembered: bool = False, regular_password: bool = False,
 ) -> str | None:
     """Issue a session for an active profile with the appropriate sign-in method."""
     if lifetime <= timedelta(0):
         raise ValueError("Session lifetime must be positive")
 
-    prefix = "t." if telegram else "p." if password_only else "r." if remembered else ""
+    prefix = ""
+    if telegram:
+        prefix = "t."
+    elif password_only:
+        prefix = "p."
+    elif remembered:
+        prefix = "r."
+    elif regular_password:
+        prefix = "n."
     token = prefix + token_urlsafe(32)
     digest = sha256(token.encode("ascii")).digest()
     if telegram:
@@ -77,12 +103,14 @@ def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
         return None
     if token.startswith("p.") and not password_only_enabled():
         return None
+    if token.startswith("n.") and not owner_mfa_only_enabled():
+        return None
     if token.startswith("t.") and not telegram_login_enabled():
         return None
 
     row = conn.execute(
         """
-        SELECT u.id, floor(extract(epoch FROM s.issued_at))::bigint
+        SELECT u.id, floor(extract(epoch FROM s.issued_at))::bigint, u.keycloak_sub
         FROM public.native_auth_sessions AS s
         JOIN public.users AS u ON u.id = COALESCE(s.telegram_user_id, s.user_id) AND u.is_active
         LEFT JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
@@ -95,7 +123,12 @@ def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
         """,
         (sha256(token.encode("ascii")).digest(), token.startswith("t.")),
     ).fetchone()
-    return row
+    if row is None:
+        return None
+    user_id, issued_at, subject = row
+    if token.startswith("n.") and native_owner_role(user_id, subject) is not False:
+        return None
+    return user_id, issued_at
 
 
 def session_user_id(conn: Connection, token: str) -> int | None:

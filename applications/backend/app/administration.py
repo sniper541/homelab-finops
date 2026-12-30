@@ -6,7 +6,6 @@ from hashlib import sha256
 from urllib.parse import urlencode
 from urllib.request import urlopen
 from hmac import compare_digest
-from pathlib import Path
 from time import time
 from uuid import uuid4
 
@@ -14,9 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.auth import KEYCLOAK_AUDIENCE, KEYCLOAK_ISSUER, get_current_user, verify_browser_access
 from app.database import get_connection
+from app.native_sessions import OWNER_PIN, native_owner_role
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
-OWNER_PIN = Path(os.environ.get("OWNER_PIN_FILE", "/vault/secrets/finops-owner.sha256"))
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090")
 
 
@@ -57,12 +56,7 @@ def has_owner_role(claims, user):
     if "native_user_id" in claims:
         if claims["native_user_id"] != user["id"]:
             return False
-        try:
-            binding = OWNER_PIN.with_name("native-owner.sha256").read_bytes().strip()
-        except OSError:
-            return False
-        expected = sha256(f"finops-role-owner-v1|{user['id']}|{user['keycloak_sub']}".encode())
-        return compare_digest(binding, expected.hexdigest().encode())
+        return native_owner_role(user["id"], user["keycloak_sub"], OWNER_PIN) is True
     access = claims.get("resource_access")
     client = access.get(KEYCLOAK_AUDIENCE) if isinstance(access, dict) else None
     roles = client.get("roles") if isinstance(client, dict) else None

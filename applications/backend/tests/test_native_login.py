@@ -202,14 +202,14 @@ async def test_wrong_password_does_not_consume_code_and_lockout_recovers(client,
 
     with get_connection() as conn:
         conn.execute(
-            "UPDATE public.native_auth_totp SET login_window_until = now() WHERE user_id = %s",
+            "UPDATE public.native_auth_credentials SET password_window_until = now() WHERE user_id = %s",
             (user_id,),
         )
     data["code"] = otp.now()
     assert (await client.post(url, headers=_ORIGIN, json=data)).status_code == 204
     with get_connection() as conn:
         assert conn.execute(
-            "SELECT login_attempts FROM public.native_auth_totp WHERE user_id = %s",
+            "SELECT password_attempts FROM public.native_auth_credentials WHERE user_id = %s",
             (user_id,),
         ).fetchone() == (0,)
 
@@ -397,3 +397,64 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     assert (await client.get(f"{_ROOT}/policy")).json() == {"code_required": True}
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
     assert (await client.get(f"{_ROOT}/telegram")).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_owner_only_totp_preserves_binding_and_regular_password_limits(
+    client, login_data, users, monkeypatch, tmp_path,
+):
+    from hashlib import sha256
+    from app import native_sessions
+
+    owner_id, otp = login_data
+    monkeypatch.setenv("FINOPS_NATIVE_OWNER_MFA_ONLY", "enabled")
+    monkeypatch.setattr(native_sessions, "OWNER_PIN", tmp_path / "finops-owner.sha256")
+    binding = tmp_path / "native-owner.sha256"
+    owner_subject = users[0]["sub"]
+    regular_id = users[1]["id"]
+    regular = {"email": "regular@example.test", "password": _PASSWORD}
+    start = f"{_ROOT}/login/start"
+    confirm = f"{_ROOT}/login/totp"
+    logout = f"{_ROOT}/logout"
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO public.native_auth_credentials (user_id, email_normalized, email_verified_at, password_hash)
+            VALUES (%s, %s, now(), %s)
+            """,
+            (regular_id, regular["email"], hash_password(_PASSWORD)),
+        )
+    # A missing binding cannot silently give an account password-only access.
+    assert (await client.post(start, json=regular, headers=_ORIGIN)).status_code == 401
+    binding.write_text(sha256(f"finops-role-owner-v1|{owner_id}|{owner_subject}".encode()).hexdigest())
+
+    for _ in range(5):
+        rejected = await client.post(start, json={**regular, "password": "wrong"}, headers=_ORIGIN)
+        assert rejected.status_code == 401
+    assert (await client.post(start, json=regular, headers=_ORIGIN)).status_code == 401
+    with get_connection() as conn:
+        conn.execute("UPDATE public.native_auth_credentials SET password_window_until = now() WHERE user_id = %s",
+                     (regular_id,))
+
+    reply = await client.post(start, json=regular, headers=_ORIGIN)
+    assert reply.status_code == 204
+    assert reply.cookies.get("__Host-finops-session").startswith("n.")
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": regular_id}
+    assert (await client.get("/admin/summary", headers=_ORIGIN)).status_code == 403
+    assert (await client.get("/admin/session-check", headers=_ORIGIN)).json()["recent_mfa"] is False
+    assert (await client.post(logout, headers=_ORIGIN)).status_code == 204
+
+    owner = {"email": _EMAIL, "password": _PASSWORD}
+    assert (await client.post(f"{_ROOT}/login", json=owner, headers=_ORIGIN)).status_code == 401
+    assert (await client.post(start, json=owner, headers=_ORIGIN)).status_code == 202
+    reply = await client.post(confirm, json={"code": otp.now()}, headers=_ORIGIN)
+    assert reply.status_code == 204
+    assert reply.cookies.get("__Host-finops-remember")
+    assert (await client.post(logout, headers=_ORIGIN)).status_code == 204
+    assert (await client.post(start, json=owner, headers=_ORIGIN)).status_code == 204
+    assert (await client.post(logout, headers=_ORIGIN)).status_code == 204
+    assert (await client.post(start, json=regular, headers=_ORIGIN)).status_code == 204
+
+    # Role promotion or loss of the binding ends the password-only session.
+    binding.unlink()
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401

@@ -92,6 +92,8 @@ spec:
               value: "enabled"
             - name: FINOPS_BOT_KUBERNETES_AUTH
               value: "enabled"
+            - name: FINOPS_NATIVE_OWNER_MFA_ONLY
+              value: "enabled"
             - name: FINOPS_TOTP_KEYS
               valueFrom:
                 secretKeyRef:

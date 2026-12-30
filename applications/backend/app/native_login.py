@@ -16,8 +16,8 @@ from app.link import PrivateRoute
 from app.native_enrollment import NO_STORE
 from app.native_mfa import Confirmation, matching_counter, totp_keys
 from app.native_sessions import (
-    SESSION_COOKIE, issue_session, login_enabled_for_browser, password_only_enabled, require_web_origin, revoke_session, session_user_id,
-    telegram_login_enabled,
+    SESSION_COOKIE, issue_session, login_enabled_for_browser, native_owner_role, owner_mfa_only_enabled,
+    password_only_enabled, require_web_origin, revoke_session, session_user_id, telegram_login_enabled,
 )
 from app.native_telegram import begin_telegram_login, telegram_account, telegram_return
 from app.passwords import PASSWORD_SLOT, hash_password, verify_password
@@ -51,7 +51,7 @@ class LoginRequest(PasswordRequest):
 
 
 class BrowserConfirmation(Confirmation):
-    remember: bool = False
+    remember: bool = True
 
 
 @lru_cache(maxsize=1)
@@ -60,8 +60,7 @@ def _dummy_hash() -> str:
 
 
 def login_attempt(
-    conn: Connection, *, email: str | None = None, user_id: int | None = None,
-    last_counter: int | None = None,
+    conn: Connection, *, user_id: int, last_counter: int | None = None,
 ):
     return conn.execute(
         """
@@ -73,25 +72,43 @@ def login_attempt(
                                      ELSE t.login_window_until END
         FROM public.users AS u, public.native_auth_credentials AS c
         WHERE t.user_id = u.id AND t.user_id = c.user_id
-          AND (c.email_normalized = %s OR u.id = %s)
+          AND u.id = %s
           AND t.last_counter = COALESCE(%s, t.last_counter)
           AND u.is_active AND c.email_verified_at IS NOT NULL AND t.last_counter IS NOT NULL
           AND (t.login_window_until <= statement_timestamp() OR t.login_attempts < 5)
         RETURNING t.user_id, c.password_hash, t.encrypted_secret, t.last_counter,
                   floor(extract(epoch FROM statement_timestamp()) / 30)::bigint
         """,
-        (email, user_id, last_counter),
+        (user_id, last_counter),
     ).fetchone()
 
 
 def password_attempt(conn: Connection, body: PasswordRequest):
-    row = login_attempt(conn, email=body.email.lower())
+    row = conn.execute(
+        """
+        UPDATE public.native_auth_credentials AS c
+        SET password_attempts = CASE WHEN c.password_window_until <= statement_timestamp()
+                                     THEN 1 ELSE c.password_attempts + 1 END,
+            password_window_until = CASE WHEN c.password_window_until <= statement_timestamp()
+                                          THEN statement_timestamp() + interval '5 minutes'
+                                          ELSE c.password_window_until END
+        FROM public.users AS u
+        WHERE c.user_id = u.id AND c.email_normalized = %s
+          AND u.is_active AND c.email_verified_at IS NOT NULL
+          AND (c.password_window_until <= statement_timestamp() OR c.password_attempts < 5)
+        RETURNING u.id, c.password_hash, u.keycloak_sub
+        """,
+        (body.email.lower(),),
+    ).fetchone()
     if row is None:
         verify_password(body.password, _dummy_hash())
         return None
-
     if not verify_password(body.password, row[1]):
         return None
+    conn.execute(
+        "UPDATE public.native_auth_credentials SET password_attempts = 0 WHERE user_id = %s",
+        (row[0],),
+    )
     return row
 
 
@@ -149,44 +166,63 @@ def check_password(
             or len(body.password.encode("utf-8")) > 1024):
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
     password_only = password_only_enabled()
-    keys = None if password_only else totp_keys()
     if not PASSWORD_SLOT.acquire(blocking=False):
         raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
     try:
         with get_connection() as conn:
-            row = password_attempt(conn, body)
-            token = None
-            if row is not None:
-                user_id, password_hash, encrypted, last_counter, counter = row
-                if password_only:
-                    token = password_session(conn, user_id, last_counter, password_only=True)
-                elif start_otp:
-                    binding = browser_binding(user_id, password_hash, encrypted)
-                    remaining = browser_lifetime(keys, remembered_cookie, binding)
-                    if remaining:
-                        lifetime = timedelta(seconds=remaining)
-                        token = issue_session(conn, user_id, lifetime, remembered=True)
-                        if token is not None:
-                            conn.execute(
-                                "UPDATE public.native_auth_totp SET login_attempts = 0 WHERE user_id = %s",
-                                (user_id,),
-                            )
-                            record_login(conn, user_id)
-                        response = login_response(token, lifetime)
-                        response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
-                        return response
-                    password_version = sha256(password_hash.encode()).hexdigest()
-                    challenge = keys.encrypt(f"login:{user_id}:{last_counter}:{password_version}".encode("ascii"))
-                    response = Response(status_code=202, headers=NO_STORE)
-                    response.set_cookie(_OTP_COOKIE, challenge.decode("ascii"), max_age=_OTP_TTL, **_COOKIE_OPTIONS)
+            profile = password_attempt(conn, body)
+            if profile is not None:
+                user_id, password_hash, subject = profile
+                if owner_mfa_only_enabled() and native_owner_role(user_id, subject) is False:
+                    token = issue_session(conn, user_id, _LIFETIME, regular_password=True)
+                    if token is not None:
+                        record_login(conn, user_id)
+                    response = login_response(token, _LIFETIME)
+                    response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
                     return response
+
+                # Starting a challenge does not spend a TOTP attempt. A separate
+                # shared limit applies when the supplied TOTP is checked.
+                if start_otp or password_only:
+                    factor = conn.execute(
+                        """
+                        SELECT encrypted_secret, last_counter FROM public.native_auth_totp
+                        WHERE user_id = %s AND last_counter IS NOT NULL
+                        """,
+                        (user_id,),
+                    ).fetchone()
+                    if factor is not None:
+                        encrypted, last_counter = factor
+                        if password_only:
+                            token = password_session(conn, user_id, last_counter, password_only=True)
+                            return login_response(token, _LIFETIME)
+                        keys = totp_keys()
+                        binding = browser_binding(user_id, password_hash, encrypted)
+                        remaining = browser_lifetime(keys, remembered_cookie, binding)
+                        if remaining:
+                            lifetime = timedelta(seconds=remaining)
+                            token = issue_session(conn, user_id, lifetime, remembered=True)
+                            if token is not None:
+                                record_login(conn, user_id)
+                            response = login_response(token, lifetime)
+                            response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
+                            return response
+                        password_version = sha256(password_hash.encode()).hexdigest()
+                        challenge = keys.encrypt(f"login:{user_id}:{last_counter}:{password_version}".encode("ascii"))
+                        response = Response(status_code=202, headers=NO_STORE)
+                        response.set_cookie(_OTP_COOKIE, challenge.decode("ascii"), max_age=_OTP_TTL, **_COOKIE_OPTIONS)
+                        return response
                 elif code is not None:
-                    matched = matching_counter(keys, user_id, encrypted, code, counter, last_counter)
-                    if matched is not None:
-                        token = password_session(conn, user_id, matched, password_only=False)
+                    factor = login_attempt(conn, user_id=user_id)
+                    if factor is not None:
+                        _, _, encrypted, last_counter, counter = factor
+                        matched = matching_counter(totp_keys(), user_id, encrypted, code, counter, last_counter)
+                        if matched is not None:
+                            token = password_session(conn, user_id, matched, password_only=False)
+                            return login_response(token, _MFA_LIFETIME)
     finally:
         PASSWORD_SLOT.release()
-    return login_response(token, _LIFETIME if password_only else _MFA_LIFETIME)
+    return login_response(None, _MFA_LIFETIME)
 
 
 @router.post("/login", status_code=204, dependencies=[Depends(require_web_origin)])
