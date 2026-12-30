@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import anyio
@@ -134,3 +135,28 @@ async def test_reference_rates_and_native_entries(client, users, issue_token, mo
     stored, = exported["transfers"]
     assert stored["rate_source"] == "cbr" and not stored["rate_manual"]
     assert stored["to_amount"] == "32.0000" and stored["exchange_rate"] == "32.000000000000"
+
+def test_reference_rates_request_uses_moscow_date(monkeypatch):
+    from app import currencies
+
+    clock = MagicMock(wraps=datetime)
+    clock.now.return_value = datetime(2026, 12, 30, 20, tzinfo=currencies.MOSCOW)
+    monkeypatch.setattr(currencies, "datetime", clock)
+    transport = MagicMock()
+    monkeypatch.setattr(currencies, "HTTPSConnection", transport)
+    response = transport.return_value.getresponse.return_value.__enter__.return_value
+    response.status = 200
+    response.read.return_value = b"""<ValCurs Date="30.12.2026">
+        <Valute><CharCode>USD</CharCode><Nominal>1</Nominal><Value>80,0</Value></Valute>
+    </ValCurs>"""
+
+    rates, stale = currencies.RateCache().get()
+
+    clock.now.assert_called_with(currencies.MOSCOW)
+    transport.return_value.request.assert_called_once_with(
+        "GET", "/scripts/XML_daily.asp?date_req=30/12/2026"
+    )
+    assert rates.effective_date == date(2026, 12, 30)
+    assert not stale
+    with pytest.raises(ValueError, match="Future rate document"):
+        currencies.parse_rates(response.read.return_value.replace(b"30.12.2026", b"31.12.2026"))

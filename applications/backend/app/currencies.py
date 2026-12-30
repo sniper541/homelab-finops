@@ -98,7 +98,9 @@ class RateCache:
     def _refresh(self):
         connection = HTTPSConnection("www.cbr.ru", timeout=2)
         try:
-            connection.request("GET", "/scripts/XML_daily.asp")
+            # The undated feed can already contain tomorrow's published rates.
+            today = datetime.now(MOSCOW).strftime("%d/%m/%Y")
+            connection.request("GET", f"/scripts/XML_daily.asp?date_req={today}")
             with connection.getresponse() as response:
                 if response.status != 200:
                     raise ValueError("Rate service unavailable")
