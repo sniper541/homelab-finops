@@ -204,7 +204,7 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
         exchanges.append(code)
         assert verifier and client_id == "123"
         account = {"no-web-credential": 20202, "first-visit": 30303, "registration-closed": 40404}.get(code, 10101)
-        return signed_token(account)
+        return signed_token(str(account) if code == "first-visit" else account)
 
     monkeypatch.setattr(native_telegram, "_exchange", exchange)
 

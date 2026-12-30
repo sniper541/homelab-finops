@@ -129,6 +129,8 @@ def telegram_account(request: Request) -> int | None:
     except (OSError, HTTPClientError, ValueError, TypeError, KeyError, jwt.PyJWTError):
         _LOGGER.warning("Telegram sign-in: token validation failed")
         return None
+    if isinstance(account, str) and re.fullmatch(r"[1-9][0-9]{0,18}", account):
+        account = int(account)
     if type(account) is not int or not 0 < account < 2**63:
         _LOGGER.warning("Telegram sign-in: invalid account claim")
         return None
