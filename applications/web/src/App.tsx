@@ -29,6 +29,7 @@ import CategoryLibrary from "./CategoryLibrary";
 import Planning from "./Planning";
 import CsvImport from "./CsvImport";
 import NativeLogin from "./NativeLogin";
+import { GlassDetailSetting, useEntryGlass } from "./EntryGlass";
 import {
   type Category,
   type Transaction
@@ -72,58 +73,67 @@ function Dashboard({
     [dashboard.categories]
   );
 
+  const preference = useEntryGlass();
+  const { effects } = preference;
+
   return (
     <main className="app-shell">
-      <aside className="sidebar" aria-label="Основная навигация">
-        <div className="brand">
-          <div className="brand__mark">
-            <Wallet aria-hidden="true" />
+      <div className="workspace-chrome">
+        <div className="workspace-light" aria-hidden="true" />
+        <aside className="sidebar" aria-label="Основная навигация">
+          <div className="brand">
+            <div className="brand__mark">
+              <Wallet aria-hidden="true" />
+            </div>
+            <div>
+              <strong>FinOps</strong>
+              <span>Личные финансы</span>
+            </div>
           </div>
-          <div>
-            <strong>FinOps</strong>
-            <span>Личные финансы</span>
-          </div>
-        </div>
 
-        <nav className="nav-list">
-          <a href="#dashboard" className="is-active">
-            <LayoutDashboard aria-hidden="true" />
-            Обзор
-          </a>
-          <a href="#reports">
-            <BarChart3 aria-hidden="true" />
-            Аналитика
-          </a>
-          <a href="#history">
-            <Clock3 aria-hidden="true" />
-            История
-          </a>
-          <a href="#plans-heading">
-            <CalendarDays aria-hidden="true" />
-            Планы и лимиты
-          </a>
+          <nav className="nav-list" data-glass-host={effects ? "" : undefined}>
+            {effects && <effects.NavigationGlass />}
+            <a href="#dashboard" className="is-active">
+              <LayoutDashboard aria-hidden="true" />
+              Обзор
+            </a>
+            <a href="#reports">
+              <BarChart3 aria-hidden="true" />
+              Аналитика
+            </a>
+            <a href="#history">
+              <Clock3 aria-hidden="true" />
+              История
+            </a>
+            <a href="#plans-heading">
+              <CalendarDays aria-hidden="true" />
+              Планы и лимиты
+            </a>
+          </nav>
+
+          <div className="bot-card">
+            <Bot aria-hidden="true" />
+            <strong>Как добавить операцию</strong>
+            <span>Откройте «Счета» и выберите «Добавить операцию». Для этого нужен активный счёт.</span>
+          </div>
+        </aside>
+
+        <nav className="bottom-nav" aria-label="Быстрые действия" data-glass-host={effects ? "" : undefined}>
+          {effects && <effects.NavigationGlass />}
+          <a href="#dashboard"><LayoutDashboard/>Обзор</a>
+          <a href="#reports"><BarChart3/>Отчёт</a>
+          <button type="button" onClick={()=>{
+            const entry=document.getElementById("new-entry") as HTMLButtonElement|null;
+            if(entry && !entry.disabled)entry.click();
+            else document.getElementById("wallets")?.scrollIntoView();
+          }}><Plus/>Добавить</button>
+          <a href="#history"><Clock3/>История</a>
+          <a href="#wallets"><Wallet/>Счета</a>
         </nav>
-
-        <div className="bot-card">
-          <Bot aria-hidden="true" />
-          <strong>Как добавить операцию</strong>
-          <span>Откройте «Счета» и выберите «Добавить операцию». Для этого нужен активный счёт.</span>
-        </div>
-      </aside>
-
-      <nav className="bottom-nav" aria-label="Быстрые действия">
-        <a href="#dashboard"><LayoutDashboard/>Обзор</a>
-        <a href="#reports"><BarChart3/>Отчёт</a>
-        <button type="button" onClick={()=>{
-          const entry=document.getElementById("new-entry") as HTMLButtonElement|null;
-          if(entry && !entry.disabled)entry.click();
-          else document.getElementById("wallets")?.scrollIntoView();
-        }}><Plus/>Добавить</button>
-        <a href="#history"><Clock3/>История</a>
-        <a href="#wallets"><Wallet/>Счета</a>
-      </nav>
-      <section className="content" id="dashboard">
-        <header className="topbar">
+      </div>
+      <section className="content" id="dashboard" data-glass-skip="">
+        <header className="topbar workspace-header">
+          <div className="workspace-header-light" aria-hidden="true" />
           <div>
             <h1>Обзор финансов</h1>
             <Announcement/>
@@ -131,7 +141,8 @@ function Dashboard({
 
           <div className="topbar__actions">
             <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true" />Счета</a>
-            <button className="primary-button" type="button" onClick={onRefresh} disabled={isLoading} aria-busy={isLoading}>
+            <button className="primary-button" type="button" onClick={onRefresh} disabled={isLoading} aria-busy={isLoading} data-glass-host={effects ? "" : undefined}>
+              {effects && <effects.ActionGlass />}
               <RefreshCcw aria-hidden="true" className={isLoading ? "is-spinning" : ""} />
               Обновить
             </button>
@@ -199,6 +210,7 @@ function Dashboard({
         </section>
         <PersonalData />
         <ProfileSettings onRefresh={onRefresh} />
+        <GlassDetailSetting preference={preference} />
       </section>
     </main>
   );

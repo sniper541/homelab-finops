@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, EyeOff, Send, Wallet } from "lucide-react";
 
-import { EntryGlassButton, EntryGlassCard, useEntryGlass } from "./EntryGlass";
+import { EntryGlassButton, EntryGlassCard, GlassDetailSetting, useEntryGlass } from "./EntryGlass";
 import { nativeAuthUrl, nativeRequest } from "./nativeAuth";
 
 export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
-  const { effects, allowed, enabled, unavailable, toggle } = useEntryGlass();
+  const preference = useEntryGlass();
+  const { effects } = preference;
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [codeRequired, setCodeRequired] = useState(true);
@@ -148,10 +149,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
     </div>
     <footer className="welcome-bottom">
       <span>FinOps · Личный кабинет</span>
-      {allowed && <label className="glass-effects-setting">
-        <input type="checkbox" checked={enabled && !unavailable} disabled={unavailable} onChange={toggle} /> Преломление стекла
-      </label>}
-      {unavailable && <span role="status">Преломление недоступно</span>}
+      <GlassDetailSetting preference={preference} />
     </footer>
   </main>;
 }

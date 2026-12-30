@@ -80,49 +80,91 @@
   }
 }
 
-/* The glass is part of the layout. Only navigation and entry need live blur. */
+/* The bright layers give the lenses something to refract. Ledger data stays on matte surfaces. */
 :where(.app-shell, .welcome-page, .link-page) {
-  --glass-frost: #10243be8;
-  --glass-highlight: #c1eaff64;
-  --glass-shadow: inset 0 1px 0 #e1f4ff34, inset 0 -1px 1px #04122680, 0 16px 38px #02091352;
-  --glass-light: linear-gradient(128deg, #92cfff26 0%, #54a5f41e 30%, transparent 64%, #58dcff14);
-  --glass-canvas: radial-gradient(ellipse at 86% 0%, #255c92 0%, transparent 43%),
-    radial-gradient(ellipse at 12% 54%, #163b64 0%, transparent 54%), #080f1c;
+  --material: #101725;
+  --material-edge: #ffffff20;
+  --chrome: #172541b8;
+  --chrome-edge: #d3ecff69;
+  --chrome-sheen: inset 0 1px #eff7ff64, inset 0 -1px #99bfff36, 0 12px 32px #0006;
+  --canvas: #090e1a;
 }
 
 .app-shell,
 .welcome-page,
 .link-page {
-  background: var(--glass-canvas);
+  background: radial-gradient(ellipse at 68% 0%, #27234d, transparent 48rem), var(--canvas);
 }
 
-.welcome-page .access-scene {
-  background: repeating-linear-gradient(128deg, transparent 0 12%, #84ccff09 13%, transparent 24%),
-    radial-gradient(ellipse at 78% 28%, #428cf46b, transparent 48%);
+.workspace-chrome {
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
 }
 
-.app-shell .sidebar,
-.app-shell .bottom-nav,
-.welcome-page .welcome-auth {
-  background: var(--glass-light), #0c1a2ad6;
-  border-color: var(--glass-highlight);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(14px) saturate(135%);
+.workspace-light,
+.workspace-header-light {
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
 }
 
-.welcome-page .welcome-auth {
-  border-radius: 30px;
-  background: var(--glass-light), #112239d9;
+.workspace-light {
+  inset: 0;
+  background: radial-gradient(ellipse 180px 360px at 12% 120px, #346ba5, transparent),
+    radial-gradient(ellipse 210px 280px at 83% 265px, #5b408c, transparent);
+  mask-image: linear-gradient(90deg, black 62%, transparent);
 }
 
-.welcome-page .welcome-story h1 span {
-  color: #a6ddff;
+.app-shell .sidebar {
+  position: sticky;
+  top: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
 
-.welcome-page .entry-glass-card {
-  background: var(--glass-light), var(--glass-frost);
-  border-color: var(--glass-highlight);
-  box-shadow: var(--glass-shadow);
+.app-shell .nav-list,
+.app-shell .bottom-nav {
+  position: relative;
+  padding: 6px;
+  min-width: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  border: 1px solid var(--chrome-edge);
+  border-radius: 26px;
+  background: var(--chrome);
+  box-shadow: var(--chrome-sheen);
+  backdrop-filter: blur(18px) saturate(145%);
+}
+
+.app-shell .nav-list a {
+  border-radius: 19px;
+  color: #e7efff;
+}
+
+.app-shell .nav-list a.is-active,
+.app-shell .bottom-nav a:is(:hover, :focus-visible) {
+  color: #fff;
+  background: linear-gradient(150deg, #d1e4ff51, #a9bdff20);
+  box-shadow: inset 0 1px #eff7ff65;
+}
+
+.workspace-header {
+  position: relative;
+  isolation: isolate;
+  align-items: flex-start;
+}
+
+.workspace-header-light {
+  inset: -36px 0 -14px;
+  background: radial-gradient(ellipse at 76% 18%, #5b60be62, transparent 67%);
+  mask-image: linear-gradient(90deg, transparent, black 20% 75%, transparent);
+}
+
+.workspace-header h1 {
+  font-size: clamp(30px, 4vw, 52px);
+  letter-spacing: -.055em;
 }
 
 .app-shell .content > :is(.holdings, .period-report, .ledger, .planning, .category-library),
@@ -131,129 +173,205 @@
 .app-shell .ledger dialog,
 .link-page article {
   min-width: 0;
-  border: 1px solid var(--glass-highlight);
-  border-radius: 22px;
-  background: var(--glass-light), var(--glass-frost);
-  box-shadow: var(--glass-shadow);
+  border: 1px solid var(--material-edge);
+  border-radius: 26px;
+  background: var(--material);
+  box-shadow: 0 15px 34px #03071352;
 }
 
 .app-shell .content > :is(.holdings, .ledger, .planning),
 .app-shell .dashboard-grid > .panel {
-  padding: clamp(14px, 2.4vw, 30px);
+  padding: clamp(16px, 2.5vw, 32px);
 }
 
 .app-shell .content > .holdings {
-  padding: clamp(18px, 3.4vw, 42px);
-  border-color: #b6e4ff88;
-  background: linear-gradient(118deg, #7fc7ff38, transparent 62%),
-    radial-gradient(ellipse at 100% 0%, #397cc563, transparent 70%), var(--glass-frost);
+  padding: clamp(20px, 4vw, 56px);
+  background: radial-gradient(ellipse at 94% -12%, #403d79, transparent 70%),
+    radial-gradient(ellipse at 4% 100%, #17374b, transparent 78%), #181e36;
+  border-color: #b0bcf365;
+  box-shadow: inset 0 1px #e6edff36, 0 18px 35px #03071360;
 }
 
 .app-shell .holdings .balance-value {
-  color: #f0f9ff;
+  margin-block: 10px;
+  color: #f7fbff;
+  font-size: clamp(32px, 5vw, 68px);
   font-variant-numeric: tabular-nums;
 }
 
-.app-shell :is(.period-row, .insight-board, .balance-track, .history-item) {
-  background-color: #0c192be8;
-  border-radius: 14px;
-}
-
-.app-shell .period-row {
-  padding-inline: 12px;
-}
-
-.app-shell :is(.ghost-button, .nav-list a.is-active, .bottom-nav a),
+.app-shell :is(.ghost-button, select, details > summary),
 .welcome-page .welcome-telegram {
-  background: linear-gradient(158deg, #b8e4ff25, #4a9ee415), #12243a;
-  border-color: var(--glass-highlight);
-  box-shadow: inset 0 1px #ccecff35;
+  color: #eaf3ff;
+  border: 1px solid #9dbcf866;
+  border-radius: 18px;
+  background: linear-gradient(155deg, #a6c2ff25, transparent), #162237;
+  box-shadow: inset 0 1px #d5e8ff37;
+}
+
+.app-shell a.ghost-button {
+  text-decoration: none;
 }
 
 .app-shell .primary-button,
-.welcome-page .welcome-sign-in:not([data-glass-host]) {
-  color: #071a2c;
-  background: linear-gradient(165deg, #d0f0ff, #78bdf5);
-  box-shadow: inset 0 1px #f4fcff, 0 4px 12px #02091350;
+.welcome-page .welcome-sign-in {
+  border: 1px solid #d5ebff9c;
+  border-radius: 999px;
+  color: #11233d;
+  background: linear-gradient(155deg, #e1f3ff, #90b8ff);
+  box-shadow: inset 0 1px #fff, 0 6px 16px #02051060;
 }
 
-.app-shell :is(.primary-button, .ghost-button):hover {
-  border-color: #b9e8ff;
-  filter: brightness(1.13);
+.app-shell .workspace-header [data-glass-ready],
+.welcome-page .welcome-sign-in[data-glass-ready] {
+  color: #fff;
+  text-shadow: 0 1px 5px #0a132c;
 }
 
 .app-shell :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
-.welcome-page :is(input:not([type="checkbox"]), textarea) {
-  background-color: #0b182a;
-  border-color: #6186a6;
+.welcome-page input:not([type="checkbox"]) {
+  border-color: #627896;
 }
 
 .app-shell :is(input, select, textarea):focus-visible,
 .welcome-page :is(input, select, textarea):focus-visible {
-  outline: 2px solid #a6dcff;
-  outline-offset: 2px;
+  outline: 2px solid #b5d5ff;
+  outline-offset: 3px;
 }
 
-@media (max-width: 760px) {
-  .app-shell .sidebar,
-  .app-shell .bottom-nav,
-  .welcome-page .welcome-auth {
-    backdrop-filter: none;
-    background-color: #102139f5;
+.glass-effects-setting input {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border: 1px solid #a3bbdf;
+  border-radius: 999px;
+  background: #222f46;
+}
+
+.glass-effects-setting input::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 2px;
+  border-radius: 50%;
+  background: #f2f7ff;
+}
+
+.glass-effects-setting input:checked {
+  background: #376ec2;
+}
+
+.glass-effects-setting input:checked::before {
+  transform: translateX(16px);
+}
+
+.welcome-page .access-scene {
+  background: radial-gradient(ellipse at 78% 28%, #574797, transparent 53%);
+}
+
+.welcome-page .welcome-auth {
+  border: 1px solid var(--chrome-edge);
+  border-radius: 32px;
+  background: #131d34ad;
+  box-shadow: var(--chrome-sheen);
+  backdrop-filter: blur(20px) saturate(145%);
+}
+
+.welcome-page .entry-glass-card {
+  background: var(--chrome);
+  border-color: var(--chrome-edge);
+  box-shadow: var(--chrome-sheen);
+}
+
+@media (max-width: 1080px) {
+  .app-shell .sidebar {
+    position: relative;
+    justify-content: space-between;
+  }
+
+  .app-shell .nav-list {
+    flex: 0 1 auto;
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  :where(.app-shell, .welcome-page, .link-page) {
-    --glass-canvas: #080f1c;
-    --glass-light: none;
-    --glass-highlight: #597b97;
-    --glass-frost: #142333;
-    --glass-shadow: none;
+@media (max-width: 840px) {
+  .workspace-light {
+    mask-image: linear-gradient(black, transparent);
   }
 
-  .welcome-page .access-scene {
-    display: none;
+  .app-shell .bottom-nav {
+    position: fixed;
+    inset: auto max(8px, calc((100% - 500px) / 2)) max(8px, env(safe-area-inset-bottom));
+    gap: 2px;
+    padding: 5px;
   }
 
-  .app-shell .sidebar,
-  .app-shell .bottom-nav,
-  .welcome-page .welcome-auth,
-  .app-shell .content > .holdings {
-    background: var(--glass-frost);
-    backdrop-filter: none;
+  .app-shell .bottom-nav :is(a, button) {
+    border-radius: 19px;
+  }
+
+  .app-shell .bottom-nav button {
+    color: #10233a;
+    background: linear-gradient(150deg, #def4ff, #8cb4f5);
   }
 }
 
 @media (max-width: 580px) {
   .app-shell .sidebar {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
+    padding: 12px;
     gap: 8px;
-    padding: 12px 16px;
+    flex-direction: row;
+    align-items: center;
   }
 
   .app-shell .nav-list {
+    width: auto;
     display: flex;
-    justify-content: flex-end;
+    padding: 2px;
   }
 
   .app-shell .nav-list a {
+    min-height: 44px;
     flex-direction: row;
-    padding: 6px 8px;
+    padding-inline: 8px;
   }
 
   .app-shell .topbar__actions {
     display: flex;
-    width: 100%;
+    flex-direction: row;
     gap: 6px;
   }
 
   .app-shell .topbar__actions :is(button, a) {
     flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
     justify-content: center;
     padding-inline: 8px;
   }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :where(.app-shell, .welcome-page, .link-page) {
+    --chrome: #162237;
+    --chrome-sheen: none;
+  }
+
+  .workspace-light,
+  .workspace-header-light,
+  .welcome-page .access-scene {
+    display: none;
+  }
+
+  .app-shell .nav-list,
+  .app-shell .bottom-nav,
+  .welcome-page .welcome-auth {
+    background: var(--chrome);
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .glass-effects-setting input { appearance: auto; }
 }

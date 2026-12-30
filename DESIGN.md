@@ -91,7 +91,7 @@ The workspace retains its sidebar and responsive navigation. Overview and suppor
 
 ## Elevation & Depth
 
-The parent entry page owns the glass: a faint diagonal highlight, translucent fill, fine border, 14px backdrop blur, and a soft shadow. Embedded forms remain transparent because blur cannot cross document boundaries. The standalone identity panel retains its own glass and 16px blur. Workspace cards use static diagonal highlights, inset edge reflections, and soft depth. Backdrop blur is limited to entry and navigation and disabled on narrow screens. Optional WebGL refraction is available on wide sign-in screens.
+FinOps uses the upstream MIT Liquid Glass material for the sign-in action and feature card, workspace navigation, and the workspace refresh action. Light behind these controls gives the lenses color and detail to refract. The mobile dock floats above the workspace. Its capture excludes financial content and forms. Financial amounts, charts, dialogs and reports use opaque surfaces. CSS gives the chrome a translucent fill and a fine edge when WebGL2 is unavailable or the effect is disabled.
 
 Reduced transparency removes backdrop blur and supplies an opaque panel. Shadow and motion values live in `.impeccable/design.json`; frontmatter owns color, type, spacing, and shape primitives.
 

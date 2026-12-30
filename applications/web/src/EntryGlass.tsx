@@ -4,7 +4,7 @@ export type EntryButtonProps = Pick<ComponentPropsWithoutRef<"button">, "childre
 export type EntryCardProps = Pick<ComponentPropsWithoutRef<"div">, "children">;
 
 const modeKey = "finops.glass.effects";
-const reducedEffects = "(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (max-width: 760px), (forced-colors: active)";
+const reducedEffects = "(prefers-reduced-motion: reduce), (prefers-reduced-transparency: reduce), (forced-colors: active)";
 type Effects = typeof import("./EntryGlassEffects");
 
 function subscribe(onChange: () => void) {
@@ -19,7 +19,7 @@ function canEnhance() {
 
 function readPreference() {
   try {
-    return window.localStorage.getItem(modeKey) === "on";
+    return window.localStorage.getItem(modeKey) !== "off";
   } catch {
     return false;
   }
@@ -33,6 +33,14 @@ export function useEntryGlass() {
 
   useEffect(() => {
     if (!allowed || !enabled || effects || unavailable) return;
+    const context = document.createElement("canvas").getContext("webgl2", {
+      failIfMajorPerformanceCaveat: true
+    });
+    if (!context) {
+      setUnavailable(true);
+      return;
+    }
+    context.getExtension("WEBGL_lose_context")?.loseContext();
     let active = true;
     import("./EntryGlassEffects").then(
       module => { if (active) setEffects(module); },
@@ -60,4 +68,12 @@ export function EntryGlassButton({ effects, ...props }: EntryButtonProps & { eff
 
 export function EntryGlassCard({ effects, children }: { effects?: Effects; children: ReactNode }) {
   return effects ? <effects.EntryGlassCard>{children}</effects.EntryGlassCard> : <div className="entry-glass-card">{children}</div>;
+}
+
+export function GlassDetailSetting({ preference }: { preference: ReturnType<typeof useEntryGlass> }) {
+  if (!preference.allowed || preference.unavailable) return null;
+  return <label className="glass-effects-setting">
+    <input type="checkbox" role="switch" checked={preference.enabled} onChange={preference.toggle} />
+    Преломление стекла
+  </label>;
 }
