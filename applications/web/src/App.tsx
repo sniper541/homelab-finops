@@ -1,5 +1,5 @@
 import {Announcement} from "./Controls";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ArrowRight,
@@ -54,6 +54,47 @@ function Pill({ children }: { children: ReactNode }) {
   return <span className="pill">{children}</span>;
 }
 
+function WorkspaceNavigation({
+  className, label, current, lens, children
+}: {
+  className: string;
+  label: string;
+  current: string;
+  lens?: ReactNode;
+  children: ReactNode;
+}) {
+  const nav = useRef<HTMLElement>(null);
+  const indicator = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const track = nav.current;
+    const light = indicator.current;
+    if (!track || !light) return;
+    const highlight = light;
+    const link = track.querySelector<HTMLElement>('[aria-current="location"]');
+
+    function positionLight() {
+      highlight.toggleAttribute("data-visible", Boolean(link?.offsetWidth));
+      if (!link?.offsetWidth) return;
+      highlight.style.translate = `${link.offsetLeft}px ${link.offsetTop}px`;
+      highlight.style.width = `${link.offsetWidth}px`;
+      highlight.style.height = `${link.offsetHeight}px`;
+    }
+
+    positionLight();
+    const observer = new ResizeObserver(positionLight);
+    observer.observe(track);
+    if (link) observer.observe(link);
+    return () => observer.disconnect();
+  }, [current]);
+
+  return <nav ref={nav} className={className} aria-label={label} data-glass-host={lens ? "" : undefined}>
+    {lens}
+    <span ref={indicator} className="nav-indicator" aria-hidden="true" />
+    {children}
+  </nav>;
+}
+
 function Dashboard({
   dashboard,
   isLoading,
@@ -65,6 +106,17 @@ function Dashboard({
   onLogout: () => void;
   onRefresh: () => void;
 }) {
+  const [current, setCurrent] = useState(() => location.hash || "#dashboard");
+  useEffect(() => {
+    function syncLocation() { setCurrent(location.hash || "#dashboard"); }
+    window.addEventListener("hashchange", syncLocation);
+    return () => window.removeEventListener("hashchange", syncLocation);
+  }, []);
+
+  function locationState(hash: string) {
+    return current === hash ? "location" : undefined;
+  }
+
   const [selection,openHistory]=useState<Selection>();
   const accountCount = dashboard.holdings.reduce((n,h)=>n+h.accounts,0);
   const operationCount = dashboard.transactions.length;
@@ -91,25 +143,29 @@ function Dashboard({
             </div>
           </div>
 
-          <nav className="nav-list" data-glass-host={effects ? "" : undefined}>
-            {effects && <effects.NavigationGlass />}
-            <a href="#dashboard" className="is-active">
+          <WorkspaceNavigation className="nav-list" label="Разделы кабинета" current={current}
+            lens={effects && <effects.NavigationGlass />}>
+            <a href="#dashboard" aria-current={locationState("#dashboard")}>
               <LayoutDashboard aria-hidden="true" />
               Обзор
             </a>
-            <a href="#reports">
+            <a href="#reports" aria-current={locationState("#reports")}>
               <BarChart3 aria-hidden="true" />
               Аналитика
             </a>
-            <a href="#history">
+            <a href="#history" aria-current={locationState("#history")}>
               <Clock3 aria-hidden="true" />
               История
             </a>
-            <a href="#plans-heading">
+            <a href="#wallets" aria-current={locationState("#wallets")}>
+              <Wallet aria-hidden="true" />
+              Счета
+            </a>
+            <a href="#plans-heading" aria-current={locationState("#plans-heading")}>
               <CalendarDays aria-hidden="true" />
               Планы и лимиты
             </a>
-          </nav>
+          </WorkspaceNavigation>
 
           <div className="bot-card">
             <Bot aria-hidden="true" />
@@ -118,18 +174,20 @@ function Dashboard({
           </div>
         </aside>
 
-        <nav className="bottom-nav" aria-label="Быстрые действия" data-glass-host={effects ? "" : undefined}>
-          {effects && <effects.NavigationGlass />}
-          <a href="#dashboard"><LayoutDashboard/>Обзор</a>
-          <a href="#reports"><BarChart3/>Отчёт</a>
+        <WorkspaceNavigation className="bottom-nav" label="Быстрые действия" current={current}
+          lens={effects && <effects.NavigationGlass />}>
+          <a href="#dashboard" aria-current={locationState("#dashboard")}><LayoutDashboard aria-hidden="true"/>Обзор</a>
+          <a href="#reports" aria-current={locationState("#reports")}><BarChart3 aria-hidden="true"/>Отчёт</a>
           <button type="button" onClick={()=>{
             const entry=document.getElementById("new-entry") as HTMLButtonElement|null;
             if(entry && !entry.disabled)entry.click();
-            else document.getElementById("wallets")?.scrollIntoView();
-          }}><Plus/>Добавить</button>
-          <a href="#history"><Clock3/>История</a>
-          <a href="#wallets"><Wallet/>Счета</a>
-        </nav>
+            else if (location.hash === "#wallets") document.getElementById("wallets")?.scrollIntoView();
+            else location.hash = "wallets";
+          }}><Plus aria-hidden="true"/>Добавить</button>
+          <a href="#history" aria-current={locationState("#history")}><Clock3 aria-hidden="true"/>История</a>
+          <a href="#wallets" aria-current={locationState("#wallets")}><Wallet aria-hidden="true"/>Счета</a>
+          <a href="#plans-heading" aria-current={locationState("#plans-heading")}><CalendarDays aria-hidden="true"/>Планы</a>
+        </WorkspaceNavigation>
       </div>
       <section className="content" id="dashboard" data-glass-skip="">
         <header className="topbar workspace-header">

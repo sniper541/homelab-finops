@@ -138,16 +138,45 @@
   backdrop-filter: blur(18px) saturate(145%);
 }
 
-.app-shell .nav-list a {
-  border-radius: 19px;
+.app-shell :is(.nav-list, .bottom-nav) > :is(a, button) {
+  position: relative;
+  z-index: 1;
+  border-radius: 18px;
   color: #e7efff;
+  transition: color 160ms ease, background-color 160ms ease, scale 180ms ease;
 }
 
-.app-shell .nav-list a.is-active,
-.app-shell .bottom-nav a:is(:hover, :focus-visible) {
-  color: #fff;
-  background: linear-gradient(150deg, #d1e4ff51, #a9bdff20);
-  box-shadow: inset 0 1px #eff7ff65;
+.app-shell :is(.nav-list, .bottom-nav) > a:is(:hover, :focus-visible) {
+  color: white;
+  background-color: #e1edff1b;
+}
+
+.app-shell :is(.nav-list, .bottom-nav) > a[aria-current] {
+  color: white;
+  font-weight: 750;
+}
+
+.app-shell :is(.nav-list, .bottom-nav) > :is(a, button):active {
+  scale: .95;
+}
+
+.nav-indicator {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  border: 1px solid #e4f2ff91;
+  border-radius: 18px;
+  background: linear-gradient(155deg, #d5eeff61, #83b4f63d 48%, #a38ded57);
+  box-shadow: inset 0 1px #fff8, inset 0 -2px 6px #9fbfff3d, 0 5px 15px #050b2961;
+  backdrop-filter: blur(7px) saturate(155%);
+  opacity: 0;
+  transition: translate 380ms cubic-bezier(.22, 1, .32, 1),
+    width 380ms cubic-bezier(.22, 1, .32, 1),
+    height 380ms cubic-bezier(.22, 1, .32, 1), opacity 160ms ease;
+}
+
+.nav-indicator[data-visible] {
+  opacity: 1;
 }
 
 .workspace-header {
@@ -300,15 +329,19 @@
     mask-image: linear-gradient(black, transparent);
   }
 
+  .app-shell .nav-list { display: none; }
+
   .app-shell .bottom-nav {
     position: fixed;
     inset: auto max(8px, calc((100% - 500px) / 2)) max(8px, env(safe-area-inset-bottom));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 2px;
     padding: 5px;
   }
 
   .app-shell .bottom-nav :is(a, button) {
-    border-radius: 19px;
+    border-radius: 18px;
+    font-size: clamp(9px, 2.85vw, 11px);
   }
 
   .app-shell .bottom-nav button {
@@ -323,18 +356,6 @@
     gap: 8px;
     flex-direction: row;
     align-items: center;
-  }
-
-  .app-shell .nav-list {
-    width: auto;
-    display: flex;
-    padding: 2px;
-  }
-
-  .app-shell .nav-list a {
-    min-height: 44px;
-    flex-direction: row;
-    padding-inline: 8px;
   }
 
   .app-shell .topbar__actions {
@@ -374,4 +395,102 @@
 
 @media (forced-colors: active) {
   .glass-effects-setting input { appearance: auto; }
+}
+
+
+:where(.app-shell, .welcome-page, .link-page) {
+  font-family: "Manrope Variable", system-ui, sans-serif;
+  --glass-ease: cubic-bezier(.22, 1, .32, 1);
+}
+
+.workspace-header h1,
+.welcome-page .welcome-story h1 {
+  font-weight: 760;
+  line-height: 1.06;
+  letter-spacing: -.05em;
+  text-wrap: balance;
+}
+
+.workspace-header h1 { font-size: clamp(29px, 4vw, 54px); }
+
+.app-shell :is(h2, h3) { letter-spacing: -.025em; }
+
+.app-shell .holdings .balance-value {
+  font-weight: 690;
+  letter-spacing: -.055em;
+}
+
+.app-shell .content :is(#reports, #wallets, #history, #plans-heading) { scroll-margin-block-start: 18px; }
+
+.app-shell .content > :is(.period-report, .ledger):target,
+.app-shell .history-panel:target,
+.app-shell .planning:has(#plans-heading:target) {
+  border-color: #a7c7ff70;
+}
+
+.app-shell .period-tabs {
+  background: #0c1525;
+  border-radius: 16px;
+  padding: 4px;
+}
+
+.app-shell :is(.period-tabs button, .history-tools button, .planning button)[aria-pressed] {
+  transition: background-color 200ms ease, color 180ms ease, box-shadow 220ms ease;
+}
+
+.app-shell :is(.period-tabs button, .history-tools button, .planning button)[aria-pressed="true"] {
+  color: #f2f7ff;
+  background: linear-gradient(155deg, #415680, #253654);
+  box-shadow: inset 0 1px #bdd7ff84, 0 3px 8px #03081673;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell .content > :is(.period-report, .ledger):target,
+  .app-shell .history-panel:target,
+  .app-shell .planning:has(#plans-heading:target) {
+    animation: section-arrival 580ms var(--glass-ease);
+  }
+
+  .app-shell details[open] > summary + *,
+  .app-shell dialog[open] {
+    animation: control-arrival 300ms var(--glass-ease) both;
+  }
+
+  .app-shell :is(.ghost-button, .primary-button):not(:disabled),
+  .welcome-page .welcome-sign-in:not(:disabled) {
+    transition: filter 180ms ease, scale 180ms ease;
+  }
+
+  .app-shell :is(.ghost-button, .primary-button):not(:disabled):hover,
+  .welcome-page .welcome-sign-in:not(:disabled):hover {
+    filter: brightness(1.13);
+  }
+
+  .app-shell :is(.ghost-button, .primary-button):not(:disabled):active,
+  .welcome-page .welcome-sign-in:not(:disabled):active {
+    scale: .975;
+  }
+}
+
+@keyframes section-arrival {
+  from {
+    transform: translateY(10px);
+    box-shadow: 0 0 0 2px #b4d8ff7a, 0 0 38px #6f9eff42;
+  }
+}
+
+@keyframes control-arrival {
+  from { opacity: 0; translate: 0 5px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .nav-indicator { background: #435b87; backdrop-filter: none; }
+}
+
+@media (forced-colors: active) {
+  .nav-indicator { display: none; }
+  .app-shell :is(.nav-list, .bottom-nav) > a[aria-current] {
+    outline: 1px solid Highlight;
+    outline-offset: -3px;
+  }
 }

@@ -89,6 +89,8 @@ The welcome panel contains a heading, an explanation and the sign-in action. Nat
 
 The workspace retains its sidebar and responsive navigation. Overview and supporting panels collapse to one column below 840px; income and expense summaries retain their paired layout. Check entry and registration at 320px, 390px, and 1440px, including longer translated labels and validation messages.
 
+FinOps loads Manrope locally in variable Latin and Cyrillic subsets. Headings use a heavier weight and tighter spacing than body copy. Balances retain tabular numerals.
+
 ## Elevation & Depth
 
 FinOps uses the upstream MIT Liquid Glass material for the sign-in action and feature card, workspace navigation, and the workspace refresh action. Light behind these controls gives the lenses color and detail to refract. The mobile dock floats above the workspace. Its capture excludes financial content and forms. Financial amounts, charts, dialogs and reports use opaque surfaces. CSS gives the chrome a translucent fill and a fine edge when WebGL2 is unavailable or the effect is disabled.
@@ -113,7 +115,7 @@ Native inputs and primary actions have a minimum height of 52px. Tabs provide 44
 
 ### Motion
 
-Panel height and corner radii transition over 300ms using the shared ease-out curve. Fields enter over 400ms with at most 70ms staggering. Decorative entry light settles within 2 seconds; standalone identity light may take 2.2 seconds. Navigation has no artificial delay or perpetual loop.
+Panel height and corner radii transition over 300ms using the shared ease-out curve. Fields enter over 400ms with at most 70ms staggering. Decorative entry light settles within 2 seconds; standalone identity light may take 2.2 seconds. The workspace shows the current section with one glass highlight that slides between links in the sidebar or mobile dock. Section links update the URL fragment and retain native history navigation. The destination panel gets a brief accent as it enters. Report filters, disclosures, and dialogs use shorter transitions.
 
 Reduced motion disables spatial animation and panel transitions. Keyboard navigation suppresses native document view transitions. Retain native fallback behavior when view transitions are unavailable.
 

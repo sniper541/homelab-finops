@@ -21,3 +21,5 @@ Overview requires API b24e17f or newer. The hero uses /wallets/totals per curren
 Файлы в `src/components/liquid-glass` взяты из [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass/tree/64e81488d06060c6e5d3a4625a25d8fcf31afc0b) (MIT). `@ui-sdk/core` и `@ui-sdk/react` зафиксированы на 0.1.0-beta.13 (Apache-2.0). Лицензии копируются в `/licenses/` при сборке.
 
 Liquid Glass включён по умолчанию на поддерживаемых устройствах. Преломление используется в витрине и кнопке входа, навигации кабинета и кнопке «Обновить». Его можно выключить переключателем «Преломление стекла». При недоступном WebGL2, системных настройках reduced motion, reduced transparency и forced colors используется CSS. Tailwind обрабатывает классы поставщика без Preflight. Суммы, таблицы и графики размещены на матовых поверхностях.
+
+В кабинете стеклянная подсветка следует за активным разделом в боковой навигации и мобильном доке. При reduced motion позиция меняется сразу. Шрифт Manrope используется локально, в латинском и кириллическом поднаборах из @fontsource-variable/manrope 5.2.8. Лицензия OFL включена в /licenses/manrope-OFL.txt.
