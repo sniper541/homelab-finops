@@ -86,6 +86,61 @@ async def test_login_cookie_origin_and_logout(client, login_data):
 
 
 @pytest.mark.anyio
+async def test_two_step_login_issues_week_session_only_after_totp(client, login_data, monkeypatch):
+    user_id, otp = login_data
+    start = f"{_ROOT}/login/start"
+    confirm = f"{_ROOT}/login/totp"
+    credentials = {"email": _EMAIL, "password": _PASSWORD}
+    assert (await client.post(start, json=credentials)).status_code == 403
+    failed = await client.post(start, headers=_ORIGIN, json={**credentials, "password": "wrong"})
+    assert failed.status_code == 401 and "set-cookie" not in failed.headers
+
+    response = await client.post(start, headers=_ORIGIN, json=credentials)
+    assert response.status_code == 202
+    challenge_cookie = response.headers["set-cookie"]
+    assert challenge_cookie.startswith("__Host-finops-otp=")
+    assert all(flag in challenge_cookie for flag in ("Secure", "HttpOnly", "SameSite=strict", "Max-Age=180"))
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    assert (await client.get("/wallets/totals", headers=_ORIGIN)).status_code == 401
+    assert (await client.post(confirm, json={"code": otp.now()})).status_code == 403
+    with monkeypatch.context() as expired:
+        expired.setattr(native_login, "_OTP_TTL", -1)
+        assert (await client.post(confirm, headers=_ORIGIN, json={"code": otp.now()})).status_code == 409
+
+    now = int(time.time()) // 30
+    valid_codes = {otp.generate_otp(step) for step in range(now - 1, now + 3)}
+    wrong_code = next(f"{i:06d}" for i in range(5) if f"{i:06d}" not in valid_codes)
+    assert (await client.post(confirm, headers=_ORIGIN, json={"code": wrong_code})).status_code == 401
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+    response = await client.post(confirm, headers=_ORIGIN, json={"code": otp.now()})
+    assert response.status_code == 204
+    assert any(cookie.startswith("__Host-finops-session=") and "Max-Age=604800" in cookie
+               for cookie in response.headers.get_list("set-cookie"))
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": user_id}
+    replay = {**_ORIGIN, "Cookie": challenge_cookie.split(";", 1)[0]}
+    assert (await client.post(confirm, headers=replay, json={"code": otp.now()})).status_code == 409
+
+    with get_connection() as conn:
+        assert conn.execute(
+            "SELECT expires_at-issued_at = interval '7 days' FROM public.native_auth_sessions WHERE user_id = %s",
+            (user_id,),
+        ).fetchone() == (True,)
+        conn.execute(
+            """
+            UPDATE public.native_auth_sessions
+            SET issued_at=now()-interval '6 days', expires_at=now()+interval '1 day'
+            WHERE user_id=%s
+            """,
+            (user_id,),
+        )
+    assert (await client.get(f"{_ROOT}/session")).status_code == 200
+    assert (await client.get("/admin/session-check", headers=_ORIGIN)).json()["recent_mfa"] is False
+    with get_connection() as conn:
+        conn.execute("UPDATE public.native_auth_sessions SET expires_at=now() WHERE user_id=%s", (user_id,))
+    assert (await client.get(f"{_ROOT}/session")).status_code == 401
+
+
+@pytest.mark.anyio
 async def test_wrong_password_does_not_consume_code_and_lockout_recovers(client, login_data):
     user_id, otp = login_data
     url = f"{_ROOT}/login"

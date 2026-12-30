@@ -1,10 +1,11 @@
 """Browser session endpoints for the opt-in FinOps native login pilot."""
 from datetime import timedelta
 from functools import lru_cache
+from hashlib import sha256
 from secrets import token_urlsafe
 from uuid import uuid4
 
-from cryptography.fernet import MultiFernet
+from cryptography.fernet import InvalidToken, MultiFernet
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.database import get_connection
 from app.link import PrivateRoute
 from app.native_enrollment import NO_STORE
-from app.native_mfa import matching_counter, totp_keys
+from app.native_mfa import Confirmation, matching_counter, totp_keys
 from app.native_sessions import (
     SESSION_COOKIE, issue_session, login_enabled_for_browser, password_only_enabled, require_web_origin, revoke_session, session_user_id,
     telegram_login_enabled,
@@ -22,6 +23,9 @@ from app.passwords import PASSWORD_SLOT, hash_password, verify_password
 from app.registration import admit_telegram_profile
 
 _LIFETIME = timedelta(hours=8)
+_MFA_LIFETIME = timedelta(days=7)
+_OTP_COOKIE = "__Host-finops-otp"
+_OTP_TTL = 180
 _COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
 
 
@@ -33,10 +37,13 @@ def login_enabled():
 router = APIRouter(prefix="/auth/native", dependencies=[Depends(login_enabled)], route_class=PrivateRoute)
 
 
-class LoginRequest(BaseModel):
+class PasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024, repr=False)
+
+
+class LoginRequest(PasswordRequest):
     code: str | None = Field(default=None, pattern=r"^[0-9]{6}$", repr=False)
 
 
@@ -45,8 +52,11 @@ def _dummy_hash() -> str:
     return hash_password(token_urlsafe(32))
 
 
-def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet | None) -> str | None:
-    row = conn.execute(
+def login_attempt(
+    conn: Connection, *, email: str | None = None, user_id: int | None = None,
+    last_counter: int | None = None,
+):
+    return conn.execute(
         """
         UPDATE public.native_auth_totp AS t
         SET login_attempts = CASE WHEN t.login_window_until <= statement_timestamp()
@@ -55,30 +65,32 @@ def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet | None)
                                      THEN statement_timestamp() + interval '5 minutes'
                                      ELSE t.login_window_until END
         FROM public.users AS u, public.native_auth_credentials AS c
-        WHERE t.user_id = u.id AND t.user_id = c.user_id AND c.email_normalized = %s
+        WHERE t.user_id = u.id AND t.user_id = c.user_id
+          AND (c.email_normalized = %s OR u.id = %s)
+          AND t.last_counter = COALESCE(%s, t.last_counter)
           AND u.is_active AND c.email_verified_at IS NOT NULL AND t.last_counter IS NOT NULL
           AND (t.login_window_until <= statement_timestamp() OR t.login_attempts < 5)
         RETURNING t.user_id, c.password_hash, t.encrypted_secret, t.last_counter,
                   floor(extract(epoch FROM statement_timestamp()) / 30)::bigint
         """,
-        (body.email.lower(),),
+        (email, user_id, last_counter),
     ).fetchone()
+
+
+def password_attempt(conn: Connection, body: PasswordRequest):
+    row = login_attempt(conn, email=body.email.lower())
     if row is None:
         verify_password(body.password, _dummy_hash())
         return None
 
-    user_id, password_hash, encrypted, last_counter, counter = row
-    if not verify_password(body.password, password_hash):
+    if not verify_password(body.password, row[1]):
         return None
-    matched = last_counter
-    if keys is not None:
-        if body.code is None:
-            return None
-        matched = matching_counter(keys, user_id, encrypted, body.code, counter, last_counter)
-        if matched is None:
-            return None
+    return row
 
-    token = issue_session(conn, user_id, _LIFETIME, password_only=keys is None)
+
+def password_session(conn: Connection, user_id: int, matched: int, *, password_only: bool) -> str | None:
+    lifetime = _LIFETIME if password_only else _MFA_LIFETIME
+    token = issue_session(conn, user_id, lifetime, password_only=password_only)
     if token is None:
         return None
     conn.execute(
@@ -95,23 +107,85 @@ def authenticate(conn: Connection, body: LoginRequest, keys: MultiFernet | None)
     return token
 
 
-@router.post("/login", status_code=204, dependencies=[Depends(require_web_origin)])
-def login(body: LoginRequest):
+def login_response(token: str | None, *, password_only: bool = False):
+    if token is None:
+        raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
+    lifetime = _LIFETIME if password_only else _MFA_LIFETIME
+    response = Response(status_code=204, headers=NO_STORE)
+    response.set_cookie(SESSION_COOKIE, token, max_age=int(lifetime.total_seconds()), **_COOKIE_OPTIONS)
+    return response
+
+
+def check_password(body: PasswordRequest, *, start_otp: bool = False, code: str | None = None):
     if (not body.email.isascii() or not body.email.isprintable()
             or len(body.password.encode("utf-8")) > 1024):
         raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
-    keys = None if password_only_enabled() else totp_keys()
+    password_only = password_only_enabled()
+    keys = None if password_only else totp_keys()
     if not PASSWORD_SLOT.acquire(blocking=False):
         raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
     try:
         with get_connection() as conn:
-            token = authenticate(conn, body, keys)
+            row = password_attempt(conn, body)
+            token = None
+            if row is not None:
+                user_id, password_hash, encrypted, last_counter, counter = row
+                if password_only:
+                    token = password_session(conn, user_id, last_counter, password_only=True)
+                elif start_otp:
+                    password_version = sha256(password_hash.encode()).hexdigest()
+                    challenge = keys.encrypt(f"login:{user_id}:{last_counter}:{password_version}".encode("ascii"))
+                    response = Response(status_code=202, headers=NO_STORE)
+                    response.set_cookie(_OTP_COOKIE, challenge.decode("ascii"), max_age=_OTP_TTL, **_COOKIE_OPTIONS)
+                    return response
+                elif code is not None:
+                    matched = matching_counter(keys, user_id, encrypted, code, counter, last_counter)
+                    if matched is not None:
+                        token = password_session(conn, user_id, matched, password_only=False)
     finally:
         PASSWORD_SLOT.release()
-    if token is None:
-        raise HTTPException(401, "Invalid sign-in", headers=NO_STORE)
-    response = Response(status_code=204, headers=NO_STORE)
-    response.set_cookie(SESSION_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)
+    return login_response(token, password_only=password_only)
+
+
+@router.post("/login", status_code=204, dependencies=[Depends(require_web_origin)])
+def login(body: LoginRequest):
+    return check_password(body, code=body.code)
+
+
+@router.post("/login/start", status_code=202, dependencies=[Depends(require_web_origin)])
+def start_login(body: PasswordRequest):
+    return check_password(body, start_otp=True)
+
+
+@router.post("/login/totp", status_code=204, dependencies=[Depends(require_web_origin)])
+def confirm_login(body: Confirmation, request: Request):
+    challenge = request.cookies.get(_OTP_COOKIE, "")
+    expired = HTTPException(409, "Start sign-in again", headers=NO_STORE)
+    if not challenge or len(challenge) > 512 or password_only_enabled():
+        raise expired
+    keys = totp_keys()
+    try:
+        purpose, user, counter, password_version = keys.decrypt(challenge, ttl=_OTP_TTL).decode("ascii").split(":")
+        user_id, last_counter = int(user), int(counter)
+    except (InvalidToken, ValueError):
+        raise expired from None
+    if purpose != "login":
+        raise expired
+
+    with get_connection() as conn:
+        # The existing TOTP row lock serializes attempts. A successful code changes
+        # its counter, which also invalidates every challenge issued for that counter.
+        row = login_attempt(conn, user_id=user_id, last_counter=last_counter)
+        if row is None:
+            raise expired
+        _, password_hash, encrypted, _, current_counter = row
+        token = None
+        if password_version == sha256(password_hash.encode()).hexdigest():
+            matched = matching_counter(keys, user_id, encrypted, body.code, current_counter, last_counter)
+            if matched is not None:
+                token = password_session(conn, user_id, matched, password_only=False)
+    response = login_response(token)
+    response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
     return response
 
 
@@ -178,4 +252,5 @@ def logout(request: Request):
             revoke_session(conn, token)
     response = Response(status_code=204, headers=NO_STORE)
     response.delete_cookie(SESSION_COOKIE, **_COOKIE_OPTIONS)
+    response.delete_cookie(_OTP_COOKIE, **_COOKIE_OPTIONS)
     return response
