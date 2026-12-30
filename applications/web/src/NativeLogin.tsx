@@ -11,6 +11,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [awaitingCode, setAwaitingCode] = useState(false);
+  const [rememberBrowser, setRememberBrowser] = useState(true);
   const [message, setMessage] = useState(() =>
     new URLSearchParams(location.search).get("telegram") === "failed"
       ? "Не удалось войти через Telegram. Попробуйте ещё раз."
@@ -53,7 +54,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
     const form = event.currentTarget;
     const fields = new FormData(form);
     const body = JSON.stringify(awaitingCode
-      ? { code: fields.get("code") }
+      ? { code: fields.get("code"), remember: rememberBrowser }
       : { email: String(fields.get("email")).trim(), password: fields.get("password") });
     form.reset();
     setShowPassword(false);
@@ -105,15 +106,21 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending} data-glass-skip="">
         <h2 id="native-login-title">{awaitingCode ? "Подтвердите вход" : "Вход в FinOps"}</h2>
         <p className="welcome-auth-description">{awaitingCode
-          ? "Введите текущий код из приложения-аутентификатора. Вход действует семь дней."
+          ? "Введите текущий код из приложения-аутентификатора."
           : "Войдите, чтобы вернуться к своим финансам."}</p>
         {message && <p className="welcome-error" role="alert">{message}</p>}
         {available && <form key={awaitingCode ? "otp" : "password"} onSubmit={signIn}>
           <fieldset className="auth-form native-login-fields" disabled={pending}>
-            {awaitingCode ? <label htmlFor="native-code">
-              Шестизначный код
-              <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
-            </label> : <>
+            {awaitingCode ? <>
+              <label htmlFor="native-code">
+                Шестизначный код
+                <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus />
+              </label>
+              <label className="native-remember">
+                <input type="checkbox" checked={rememberBrowser} onChange={(event) => setRememberBrowser(event.target.checked)} />
+                Запомнить этот браузер на 7 дней
+              </label>
+            </> : <>
               <label htmlFor="native-email">
                 Электронная почта
                 <input id="native-email" name="email" type="email" autoComplete="username" required maxLength={254} />

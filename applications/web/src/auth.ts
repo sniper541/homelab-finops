@@ -2,8 +2,8 @@ import { nativeRequest } from "./nativeAuth";
 
 export class AuthenticationError extends Error {}
 
-export async function logout() {
-  const response = await nativeRequest("logout", { method: "POST" });
+export async function logout(forgetBrowser = false) {
+  const response = await nativeRequest(forgetBrowser ? "logout?forget_browser=true" : "logout", { method: "POST" });
   if (!response.ok) throw new AuthenticationError("Не удалось завершить сессию.");
 }
 

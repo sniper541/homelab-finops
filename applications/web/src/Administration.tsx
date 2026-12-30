@@ -112,7 +112,7 @@ export default function Administration(){
         :"Для нового подтверждения войдите со своим паролем."}</p>
       <button type="button" className="ghost-button" onClick={()=>{
         fail(false);
-          void logout().then(()=>window.location.replace("/native-login")).catch(()=>fail(true));
+          void logout(codeRequired).then(()=>window.location.replace("/native-login")).catch(()=>fail(true));
       }}>{codeRequired?"Войти с подтверждением MFA":"Повторно войти по паролю"}</button>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified

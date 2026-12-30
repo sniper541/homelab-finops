@@ -68,6 +68,19 @@
   border-radius: 12px;
   background: #101c28;
 }
+.native-login-fields .native-remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.native-login-fields .native-remember input {
+  flex: none;
+  inline-size: 18px;
+  min-block-size: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: #a5d9ff;
+}
 .native-login-password {
   position: relative;
 }
