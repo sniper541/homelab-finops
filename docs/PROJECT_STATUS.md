@@ -2,7 +2,7 @@
 
 ## Текущий этап и следующий шаг
 
-[27E · Telegram Mini App](ROADMAP_DETAILS.md#stage-27e) подготовлен к выпуску. Рабочая БД переведена на `a62910ed9b42` после проверки внешней копии и пробной миграции. Сначала выпустить API и Web и подтвердить отказ на недействительный запуск, затем включить кнопку бота и проверить реальные Telegram WebView на Android/iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут, владелец разрешил перейти дальше. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+Текущий этап — [27F · Общие данные и границы модулей](ROADMAP_DETAILS.md#stage-27f). Следующий шаг — сверить третьим интерфейсом данные, версии и повторы через сквозной тест Telegram, Web и Mini App. [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 ### Результаты поставок
 
