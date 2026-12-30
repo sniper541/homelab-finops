@@ -1,5 +1,9 @@
 # Изменения
 
+## Вывод Vault
+
+Удалены ресурсы Vault из K3s и конфигурация из GitOps. Очистка файлов systemd и проверка кеша образов требуют sudo.
+
 ## 30.12.2026 · вывод Keycloak
 
 FinOps, Grafana и Sniper Hub используют локальный вход. Удалены интеграция, ресурсы K3s, отдельная база и роль Keycloak. [Приёмка](ROADMAP_ARCHIVE.md#keycloak-retirement).
