@@ -1,0 +1,3 @@
+# Historical public GHCR image tags mistaken for API keys. Current API manifests use digests.
+6db8f49b78066acf26565b7dee373695f40cd08b:applications/backend/deployment.yaml:generic-api-key:59
+dcc3e0fd95079c1cfbeb9e310694ef4cb7a43615:applications/backend/deployment.yaml:generic-api-key:59

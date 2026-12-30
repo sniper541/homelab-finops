@@ -86,6 +86,7 @@ jobs:
         uses: docker/setup-buildx-action@v4.4.0
 
       - name: Build and push backend image
+        id: build-image
         uses: docker/build-push-action@v7.4.0
         with:
           context: ./applications/backend
@@ -99,7 +100,7 @@ jobs:
         with:
           version: v0.74.0
           timeout: 15m
-          image-ref: ghcr.io/sniper541/finops-api:${{ github.sha }}
+          image-ref: ghcr.io/sniper541/finops-api@${{ steps.build-image.outputs.digest }}
           format: table
           severity: CRITICAL,HIGH
           exit-code: "1"
@@ -110,7 +111,7 @@ jobs:
         with:
           version: v0.74.0
           timeout: 15m
-          image-ref: ghcr.io/sniper541/finops-api:${{ github.sha }}
+          image-ref: ghcr.io/sniper541/finops-api@${{ steps.build-image.outputs.digest }}
           format: cyclonedx
           output: finops-api-sbom.cdx.json
 
@@ -122,10 +123,15 @@ jobs:
           retention-days: 30
 
       - name: Update image version in Kubernetes manifest
+        env:
+          IMAGE_DIGEST: ${{ steps.build-image.outputs.digest }}
         run: |
+          set -euo pipefail
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           sed -i \
-            "s#image: ghcr\.io:443/sniper541/finops-api:.*#image: ghcr.io:443/sniper541/finops-api:${GITHUB_SHA}#" \
+            "s#image: ghcr\.io:443/sniper541/finops-api[:@].*#image: ghcr.io:443/sniper541/finops-api@${IMAGE_DIGEST}#" \
             applications/backend/deployment.yaml
+          grep -Fq "image: ghcr.io:443/sniper541/finops-api@${IMAGE_DIGEST}" applications/backend/deployment.yaml
 
       - name: Commit new image version
         run: |
