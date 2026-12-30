@@ -98,10 +98,6 @@ spec:
                   name: finops-native-auth
                   key: FINOPS_TOTP_KEYS
                   optional: true
-            - name: FINOPS_NATIVE_PASSWORD_ONLY
-              value: "enabled"
-            - name: FINOPS_ADMIN_PASSWORD_ONLY
-              value: "enabled"
             - name: FINOPS_NATIVE_LOGIN
               valueFrom:
                 secretKeyRef:
