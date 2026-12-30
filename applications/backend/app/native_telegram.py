@@ -22,7 +22,11 @@ _TRANSACTION = "__Host-finops-telegram"
 _TRANSACTION_SECONDS = 300
 _TRANSACTION_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}")
 _HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
-_JWKS = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", timeout=4)
+# Only server requests use the project-owned Worker. Authorization stays at Telegram.
+_SERVER_HOST = "telegram-oauth-proxy.sniper28-06-541.workers.dev"
+_CLIENT_HEADERS = {"User-Agent": "FinOps-OIDC/1.0", "Accept": "application/json"}
+_JWKS = jwt.PyJWKClient(f"https://{_SERVER_HOST}/.well-known/jwks.json",
+                      headers=_CLIENT_HEADERS, timeout=4)
 
 
 class TelegramAccessLogFilter(logging.Filter):
@@ -76,9 +80,10 @@ def _exchange(code: str, verifier: str, client_id: str) -> str:
         "grant_type": "authorization_code", "code": code, "redirect_uri": _callback_url(),
         "client_id": client_id, "code_verifier": verifier,
     })
-    conn = HTTPSConnection("oauth.telegram.org", timeout=5)
+    conn = HTTPSConnection(_SERVER_HOST, timeout=5)
     try:
         conn.request("POST", "/token", fields, {
+            **_CLIENT_HEADERS,
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + b64encode(credentials).decode("ascii"),
         })

@@ -431,10 +431,15 @@ PUBLIC LAUNCH READINESS: PASS / FAIL
 В Login Widget бота в @BotFather добавить `https://app.sniper541.com` и
 `https://api.sniper541.com/auth/native/telegram/callback`. Оставить RS256.
 Поместить значения `FINOPS_TELEGRAM_CLIENT_ID` и `FINOPS_TELEGRAM_CLIENT_SECRET`
-в Secret `finops/finops-telegram-login`. URL и Secret уже настроены. Проверить
-из API K3s доступ к `https://oauth.telegram.org/.well-known/jwks.json` и
-`https://oauth.telegram.org/token`. После проверки маршрута установить
-`FINOPS_TELEGRAM_LOGIN: "enabled"` в ConfigMap и перезапустить реплики API.
+в Secret `finops/finops-telegram-login`. URL и Secret уже настроены. Браузер открывает
+`oauth.telegram.org/auth`. API использует существующий OAuth Worker только
+для POST `/token` и GET `/.well-known/jwks.json`. Worker входит в границу доверия
+и видит секрет, код и ответ Telegram при обмене. Сохранять отключёнными
+Invocation logs и трассировку. Перед изменениями Worker сверять исходник
+и проверять маршруты из K3s без рабочих данных.
+Для включения установить `FINOPS_TELEGRAM_LOGIN: "enabled"` в ConfigMap и
+перезапустить реплики API. Для отключения установить `"disabled"` и выполнить
+тот же rollout.
 GET `/auth/native/policy` вернёт `telegram_enabled: true`, если вход по паролю
 работает в режиме без обязательного OTP. Вход доступен для активных профилей
 с подтверждённым email и уже привязанным Telegram. «Сводка» требует свежего
