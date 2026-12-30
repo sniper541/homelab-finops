@@ -1,15 +1,9 @@
 """Synthetic signed launches against the real API and PostgreSQL."""
 import asyncio
-import json
-from base64 import urlsafe_b64encode
-from contextlib import contextmanager
-from time import time
 from urllib.parse import parse_qsl, urlencode
-from uuid import uuid4
 
 import httpx2
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app import miniapp
 from app.database import get_connection
@@ -21,42 +15,13 @@ _MINI = {**_ORIGIN, MINIAPP_HEADER: "1"}
 _ROOT = "/auth/miniapp"
 
 
-@pytest.fixture
-def signed(monkeypatch, users):
-    monkeypatch.setenv("FINOPS_MINIAPP", "enabled")
-    monkeypatch.setenv("FINOPS_NATIVE_WEB_ORIGIN", _ORIGIN["Origin"])
-    key = Ed25519PrivateKey.generate()
-    monkeypatch.setattr(miniapp, "TELEGRAM_KEY", key.public_key())
-
-    @contextmanager
-    def runtime_connection():
-        with get_connection() as conn:
-            if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'finops_runtime'").fetchone():
-                conn.execute("SET LOCAL ROLE finops_runtime")
-            yield conn
-
-    monkeypatch.setattr(miniapp, "get_connection", runtime_connection)
-
-    def form(account=None, *, offset=0, bot=miniapp.BOT_ID):
-        fields = {
-            "user": json.dumps({"id": users[0]["telegram_id"] if account is None else account}),
-            "auth_date": str(int(time()) + offset),
-            "query_id": uuid4().hex,
-        }
-        check = "\n".join([f"{bot}:WebAppData", *(f"{name}={fields[name]}" for name in sorted(fields))])
-        signature = urlsafe_b64encode(key.sign(check.encode())).decode().rstrip("=")
-        return urlencode({**fields, "signature": signature, "hash": "unused"})
-
-    return form
-
-
 async def post(client, route, proof):
     return await client.post(f"{_ROOT}/{route}", json={"init_data": proof}, headers=_ORIGIN)
 
 
 @pytest.mark.anyio
-async def test_miniapp_resume_replay_and_cookie_isolation(client, signed, users, issue_token):
-    proof = signed()
+async def test_miniapp_resume_replay_and_cookie_isolation(client, signed_miniapp, users, issue_token):
+    proof = signed_miniapp()
     result = await post(client, "launch", proof)
     assert result.status_code == 204
     assert "no-store" in result.headers["cache-control"]
@@ -66,7 +31,7 @@ async def test_miniapp_resume_replay_and_cookie_isolation(client, signed, users,
     assert (await post(client, "resume", proof)).status_code == 204
     reordered = urlencode(list(reversed(parse_qsl(proof))))
     assert (await post(client, "launch", reordered)).status_code == 409
-    assert (await post(client, "resume", signed(users[1]["telegram_id"]))).status_code == 401
+    assert (await post(client, "resume", signed_miniapp(users[1]["telegram_id"]))).status_code == 401
     assert (await client.get("/wallets/totals")).status_code == 401
     assert (await client.get("/wallets/totals", headers=_MINI)).status_code == 200
     assert (await client.get("/me/preferences", headers=_MINI)).status_code == 200
@@ -78,7 +43,7 @@ async def test_miniapp_resume_replay_and_cookie_isolation(client, signed, users,
     })).json()["telegram_id"] == users[1]["telegram_id"]
 
     token = client.cookies.get(MINIAPP_COOKIE)
-    switched = signed(users[1]["telegram_id"])
+    switched = signed_miniapp(users[1]["telegram_id"])
     assert (await post(client, "launch", switched)).status_code == 204
     assert (await client.get("/auth/me", headers=_MINI)).json()["telegram_id"] == users[1]["telegram_id"]
     assert (await post(client, "resume", proof)).status_code == 401
@@ -91,15 +56,15 @@ async def test_miniapp_resume_replay_and_cookie_isolation(client, signed, users,
 
 
 @pytest.mark.anyio
-async def test_bad_launches_are_private_and_rejected(client, signed, users, monkeypatch):
-    proof = signed()
+async def test_bad_launches_are_private_and_rejected(client, signed_miniapp, users, monkeypatch):
+    proof = signed_miniapp()
     requests = [
         proof + "&query_id=duplicate",
         proof.replace(str(users[0]["telegram_id"]), str(users[1]["telegram_id"])),
-        signed(offset=-600),
-        signed(offset=120),
-        signed(bot=miniapp.BOT_ID + 1),
-        signed(account=True),
+        signed_miniapp(offset=-600),
+        signed_miniapp(offset=120),
+        signed_miniapp(bot=miniapp.BOT_ID + 1),
+        signed_miniapp(account=True),
     ]
     assert (await client.post(f"{_ROOT}/launch", json={"init_data": proof})).status_code == 403
     for invalid in requests:
@@ -115,8 +80,8 @@ async def test_bad_launches_are_private_and_rejected(client, signed, users, monk
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("change", ["disabled", "telegram_changed", "expired"])
-async def test_current_binding_is_required(client, signed, users, change):
-    proof = signed()
+async def test_current_binding_is_required(client, signed_miniapp, users, change):
+    proof = signed_miniapp()
     assert (await post(client, "launch", proof)).status_code == 204
     uid = users[0]["id"]
     with get_connection() as conn:
@@ -130,13 +95,13 @@ async def test_current_binding_is_required(client, signed, users, change):
     assert (await client.get("/wallets/totals", headers=_MINI)).status_code == 401
     assert (await post(client, "resume", proof)).status_code == 401
     if change == "disabled":
-        assert (await post(client, "launch", signed())).status_code == 403
+        assert (await post(client, "launch", signed_miniapp())).status_code == 403
 
 
 @pytest.mark.anyio
-async def test_concurrent_launch_and_registration_policy(signed):
+async def test_concurrent_launch_and_registration_policy(signed_miniapp):
     account = 30303
-    proof = signed(account)
+    proof = signed_miniapp(account)
     transport = httpx2.ASGITransport(app=app)
     async with (
         httpx2.AsyncClient(transport=transport, base_url="https://test.invalid") as a,
