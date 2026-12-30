@@ -5,7 +5,7 @@ import { getAccessToken } from "./auth";
 import { currencies } from "./domain";
 import "./personal.css";
 
-type Preferences = {display_name:string|null; timezone:string; base_currency?:string; version:string|null};
+type Preferences = {display_name:string|null; timezone:string; base_currency?:string; contact_email?:string|null; version:string|null};
 type Review = {pending:false} | {pending:true; request_id:string; created_at:string};
 type Path = "preferences" | "deletion-request" | "deletion-request/cancel";
 
@@ -19,7 +19,7 @@ export async function personalApi<T>(path:Path, signal:AbortSignal, body?:object
     body:body?JSON.stringify(body):undefined
   });
   if(response.status===409) throw new Error("Состояние изменилось. Загрузите настройки заново.");
-  if(response.status===422) throw new Error("Проверьте имя и часовой пояс.");
+  if(response.status===422) throw new Error("Проверьте данные профиля.");
   if(!response.ok || response.headers.get("content-type")?.split(";")[0]!=="application/json")
     throw new Error("Не удалось проверить результат. Обновите настройки.");
   return response.json();
@@ -69,6 +69,10 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
       {pref && <form className="account-link" onSubmit={e=>{e.preventDefault();void run("save");}}>
         <label>Имя в FinOps<input disabled={busy} maxLength={80} value={pref.display_name??""}
           onChange={e=>setPref({...pref,display_name:e.target.value})}/></label>
+        <label>Контактная почта (необязательно)<input type="email" autoComplete="email" disabled={busy}
+          maxLength={254} value={pref.contact_email??""}
+          onChange={e=>setPref({...pref,contact_email:e.target.value||null})}/></label>
+        <p>Для входа и восстановления пароля потребуется подтвердить почту.</p>
         <label>Часовой пояс<input required disabled={busy} list="profile-zones" maxLength={64} value={pref.timezone}
           onChange={e=>setPref({...pref,timezone:e.target.value})}/></label>
         <datalist id="profile-zones">{["UTC",...zones()].map(zone=><option key={zone} value={zone}/>)}</datalist>

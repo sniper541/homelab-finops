@@ -14,7 +14,7 @@ async def test_preferences(client, users, issue_token):
     current=await client.get(path,headers=a)
     assert current.status_code==200 and "no-store" in current.headers["cache-control"]
     pref=current.json()
-    assert pref==dict(display_name=None,timezone="Europe/Moscow",version=None,base_currency="RUB")
+    assert pref==dict(display_name=None,timezone="Europe/Moscow",version=None,base_currency="RUB",contact_email=None)
     body=dict(pref,display_name="  Имя ",timezone="Asia/Tokyo",base_currency="USD")
     for patch in (dict(user_id=1),dict(timezone="Bad/Zone"),dict(display_name="bad\x00")):
         assert (await client.put(path,headers=a,json={**body,**patch})).status_code==422

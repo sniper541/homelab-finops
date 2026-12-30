@@ -30,6 +30,7 @@ class Settings(Request):
     timezone: str = Field(max_length=64, pattern=r"^(UTC|[A-Za-z]+/[A-Za-z0-9_+/-]+)$")
     version: AwareDatetime | None
     base_currency: Currency | None = None
+    contact_email: str | None = Field(default=None, max_length=254, pattern=r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
 
 
 class Confirm(Request):
@@ -43,9 +44,9 @@ class Cancel(Request):
 @router.get("/preferences")
 def preferences(user=Depends(get_current_user)):
     with get_connection() as db, scoped(db, user["id"]) as cur:
-        return cur.execute("""SELECT display_name,timezone,base_currency,updated_at AS version
+        return cur.execute("""SELECT display_name,timezone,base_currency,contact_email,updated_at AS version
                               FROM user_settings WHERE user_id=%s""", (user["id"],)).fetchone() or {
-            "display_name": None, "timezone": "Europe/Moscow", "base_currency": "RUB", "version": None}
+            "display_name": None, "timezone": "Europe/Moscow", "base_currency": "RUB", "contact_email": None, "version": None}
 
 
 @router.put("/preferences")
@@ -58,17 +59,20 @@ def save(settings: Settings, user=Depends(get_current_user)):
         if not cur.execute("SELECT 1 FROM pg_timezone_names WHERE name=%s", (settings.timezone,)).fetchone():
             raise HTTPException(422, "Invalid timezone")
         if settings.version is None:
-            row = cur.execute("""INSERT INTO user_settings(user_id,display_name,timezone,base_currency)
-                                 VALUES (%s,%s,%s,coalesce(%s,'RUB')) ON CONFLICT(user_id) DO NOTHING
-                                 RETURNING display_name,timezone,base_currency,updated_at AS version""",
-                              (uid, name, settings.timezone, settings.base_currency)).fetchone()
+            row = cur.execute("""INSERT INTO user_settings(user_id,display_name,timezone,base_currency,contact_email)
+                                 VALUES (%s,%s,%s,coalesce(%s,'RUB'),%s) ON CONFLICT(user_id) DO NOTHING
+                                 RETURNING display_name,timezone,base_currency,contact_email,updated_at AS version""",
+                              (uid, name, settings.timezone, settings.base_currency, settings.contact_email)).fetchone()
         else:
             row = cur.execute("""UPDATE user_settings SET display_name=%s,timezone=%s,
                                  base_currency=coalesce(%s,base_currency),
+                                 contact_email=CASE WHEN %s THEN %s ELSE contact_email END,
                                  updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond')
                                  WHERE user_id=%s AND updated_at=%s
-                                 RETURNING display_name,timezone,base_currency,updated_at AS version""",
-                              (name, settings.timezone, settings.base_currency, uid, settings.version)).fetchone()
+                                 RETURNING display_name,timezone,base_currency,contact_email,updated_at AS version""",
+                              (name, settings.timezone, settings.base_currency,
+                               "contact_email" in settings.model_fields_set, settings.contact_email,
+                               uid, settings.version)).fetchone()
         if not row:
             raise HTTPException(409, "Reload preferences")
         return row

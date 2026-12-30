@@ -1,4 +1,4 @@
-"""Telegram OIDC sign-in for profiles that already have a linked Telegram ID."""
+"""Telegram OIDC sign-in and identity verification."""
 
 from base64 import b64encode, urlsafe_b64encode
 from hashlib import sha256
@@ -15,6 +15,8 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from app.native_sessions import telegram_login_enabled
+
+_LOGGER = logging.getLogger("uvicorn.error")
 
 ISSUER = "https://oauth.telegram.org"
 CALLBACK_PATH = "/auth/native/telegram/callback"
@@ -103,20 +105,31 @@ def telegram_account(request: Request) -> int | None:
     codes = request.query_params.getlist("code")
     if (not _TRANSACTION_PATTERN.fullmatch(transaction) or len(states) != 1 or len(codes) != 1
             or not states[0].isascii() or not 1 <= len(codes[0]) <= 2048):
+        _LOGGER.warning("Telegram sign-in: invalid callback")
         return None
     state, verifier = transaction.split(".")
     if not compare_digest(state, states[0]):
+        _LOGGER.warning("Telegram sign-in: state mismatch")
         return None
 
     client_id = os.environ["FINOPS_TELEGRAM_CLIENT_ID"]
     try:
         token = _exchange(codes[0], verifier, client_id)
-        if not isinstance(token, str) or len(token) > 16384:
-            return None
+    except (OSError, HTTPClientError, ValueError, TypeError, KeyError):
+        _LOGGER.warning("Telegram sign-in: token exchange failed")
+        return None
+    if not isinstance(token, str) or len(token) > 16384:
+        _LOGGER.warning("Telegram sign-in: unexpected token response")
+        return None
+    try:
         claims = jwt.decode(token, _JWKS.get_signing_key_from_jwt(token).key, algorithms=["RS256"],
                             issuer=ISSUER, audience=client_id,
                             options={"require": ["sub", "exp", "iat", "id"], "strict_aud": True})
         account = claims["id"]
-        return account if type(account) is int and 0 < account < 2**63 else None
     except (OSError, HTTPClientError, ValueError, TypeError, KeyError, jwt.PyJWTError):
+        _LOGGER.warning("Telegram sign-in: token validation failed")
         return None
+    if type(account) is not int or not 0 < account < 2**63:
+        _LOGGER.warning("Telegram sign-in: invalid account claim")
+        return None
+    return account

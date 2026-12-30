@@ -39,22 +39,34 @@ _TOKEN_PATTERN = re.compile(r"(?:[pt]\.)?[A-Za-z0-9_-]{43}")
 def issue_session(
     conn: Connection, user_id: int, lifetime: timedelta, *, password_only: bool = False, telegram: bool = False,
 ) -> str | None:
-    """Issue a session for an active profile with a verified native credential."""
+    """Issue a session for an active profile with the appropriate sign-in method."""
     if lifetime <= timedelta(0):
         raise ValueError("Session lifetime must be positive")
 
     prefix = "t." if telegram else "p." if password_only else ""
     token = prefix + token_urlsafe(32)
-    result = conn.execute(
-        """
-        INSERT INTO public.native_auth_sessions (token_digest, user_id, expires_at)
-        SELECT %s, u.id, statement_timestamp() + %s
-        FROM public.users AS u
-        JOIN public.native_auth_credentials AS c ON c.user_id = u.id
-        WHERE u.id = %s AND u.is_active AND c.email_verified_at IS NOT NULL
-        """,
-        (sha256(token.encode("ascii")).digest(), lifetime, user_id),
-    )
+    digest = sha256(token.encode("ascii")).digest()
+    if telegram:
+        result = conn.execute(
+            """
+            INSERT INTO public.native_auth_sessions (token_digest, telegram_user_id, expires_at)
+            SELECT %s, id, statement_timestamp() + %s
+            FROM public.users
+            WHERE id = %s AND is_active AND telegram_id IS NOT NULL
+            """,
+            (digest, lifetime, user_id),
+        )
+    else:
+        result = conn.execute(
+            """
+            INSERT INTO public.native_auth_sessions (token_digest, user_id, expires_at)
+            SELECT %s, u.id, statement_timestamp() + %s
+            FROM public.users AS u
+            JOIN public.native_auth_credentials AS c ON c.user_id = u.id
+            WHERE u.id = %s AND u.is_active AND c.email_verified_at IS NOT NULL
+            """,
+            (digest, lifetime, user_id),
+        )
     return token if result.rowcount == 1 else None
 
 
@@ -71,11 +83,14 @@ def session_identity(conn: Connection, token: str) -> tuple[int, int] | None:
         """
         SELECT u.id, floor(extract(epoch FROM s.issued_at))::bigint
         FROM public.native_auth_sessions AS s
-        JOIN public.users AS u ON u.id = s.user_id AND u.is_active
-        JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
+        JOIN public.users AS u ON u.id = COALESCE(s.telegram_user_id, s.user_id) AND u.is_active
+        LEFT JOIN public.native_auth_credentials AS c ON c.user_id = s.user_id
         WHERE s.token_digest = %s AND s.revoked_at IS NULL
-          AND s.expires_at > statement_timestamp() AND c.email_verified_at IS NOT NULL
-          AND (NOT %s OR u.telegram_id IS NOT NULL)
+          AND s.expires_at > statement_timestamp()
+          AND CASE WHEN %s THEN u.telegram_id IS NOT NULL
+              AND (s.telegram_user_id IS NOT NULL OR c.email_verified_at IS NOT NULL)
+              ELSE s.user_id IS NOT NULL AND c.email_verified_at IS NOT NULL
+          END
         """,
         (sha256(token.encode("ascii")).digest(), token.startswith("t.")),
     ).fetchone()

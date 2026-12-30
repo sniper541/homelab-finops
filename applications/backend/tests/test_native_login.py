@@ -178,7 +178,7 @@ async def test_native_owner_needs_role_pin_fresh_session_and_origin(
 
 @pytest.mark.anyio
 async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthentication(
-    client, login_data, monkeypatch, issue_token,
+    client, login_data, monkeypatch, issue_token, users,
 ):
     from urllib.parse import parse_qs, urlsplit
 
@@ -203,7 +203,8 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     def exchange(code, verifier, client_id):
         exchanges.append(code)
         assert verifier and client_id == "123"
-        return signed_token(20202 if code == "no-web-credential" else 10101)
+        account = {"no-web-credential": 20202, "first-visit": 30303, "registration-closed": 40404}.get(code, 10101)
+        return signed_token(account)
 
     monkeypatch.setattr(native_telegram, "_exchange", exchange)
 
@@ -222,8 +223,42 @@ async def test_telegram_login_matches_linked_id_and_never_grants_local_reauthent
     assert not exchanges
 
     state = await start()
-    unlinked = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "no-web-credential"})
-    assert unlinked.headers["location"].endswith("/?telegram=failed")
+    without_email = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "no-web-credential"})
+    assert without_email.headers["location"] == _ORIGIN["Origin"] + "/"
+    assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": users[1]["id"]}
+    assert (await client.get("/me/preferences", headers=_ORIGIN)).status_code == 200
+
+    for _ in range(2):
+        state = await start()
+        created = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "first-visit"})
+        assert created.headers["location"] == _ORIGIN["Origin"] + "/"
+    with get_connection() as conn:
+        profile = conn.execute("SELECT id FROM public.users WHERE telegram_id = 30303").fetchall()
+        assert len(profile) == 1
+        conn.execute("UPDATE public.profile_controls SET registration = false")
+
+    try:
+        assert (await client.get(f"{_ROOT}/session")).json() == {"user_id": profile[0][0]}
+        url = "/me/preferences"
+        preferences = (await client.get(url, headers=_ORIGIN)).json()
+        assert preferences["contact_email"] is None
+        preferences["contact_email"] = "contact@example.test"
+        saved = await client.put(url, headers=_ORIGIN, json=preferences)
+        assert saved.status_code == 200 and saved.json()["contact_email"] == "contact@example.test"
+        assert (await client.post(f"{_ROOT}/login", headers=_ORIGIN,
+                                  json={"email": "contact@example.test", "password": _PASSWORD})).status_code == 401
+        preferences = saved.json()
+        preferences["contact_email"] = None
+        cleared = await client.put(url, headers=_ORIGIN, json=preferences)
+        assert cleared.status_code == 200 and cleared.json()["contact_email"] is None
+
+        state = await start()
+        closed = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "registration-closed"})
+        assert closed.headers["location"].endswith("/?telegram=failed")
+    finally:
+        with get_connection() as conn:
+            conn.execute("UPDATE public.profile_controls SET registration = true")
+            conn.execute("DELETE FROM public.users WHERE telegram_id = 30303")
 
     state = await start()
     logged_in = await client.get(f"{_ROOT}/telegram/callback", params={"state": state, "code": "matched"})

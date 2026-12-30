@@ -19,6 +19,7 @@ from app.native_sessions import (
 )
 from app.native_telegram import begin_telegram_login, telegram_account, telegram_return
 from app.passwords import PASSWORD_SLOT, hash_password, verify_password
+from app.registration import admit_telegram_profile
 
 _LIFETIME = timedelta(hours=8)
 _COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
@@ -133,11 +134,23 @@ def finish_telegram(request: Request):
     account = telegram_account(request)
     if account is None:
         return telegram_return(success=False)
-    with get_connection() as conn:
-        user = conn.execute(
-            "SELECT id FROM public.users WHERE telegram_id = %s AND is_active FOR UPDATE", (account,)
-        ).fetchone()
-        token = issue_session(conn, user[0], _LIFETIME, telegram=True) if user else None
+    try:
+        with get_connection() as conn:
+            admit_telegram_profile(conn, account)
+            user = conn.execute(
+                "SELECT id FROM public.users WHERE telegram_id = %s AND is_active FOR UPDATE", (account,)
+            ).fetchone()
+            if user is None:
+                conn.execute(
+                    "INSERT INTO public.users (telegram_id) VALUES (%s) ON CONFLICT (telegram_id) DO NOTHING",
+                    (account,),
+                )
+                user = conn.execute(
+                    "SELECT id FROM public.users WHERE telegram_id = %s AND is_active FOR UPDATE", (account,)
+                ).fetchone()
+            token = issue_session(conn, user[0], _LIFETIME, telegram=True) if user else None
+    except HTTPException:
+        return telegram_return(success=False)
     response = telegram_return(success=token is not None)
     if token is not None:
         response.set_cookie(SESSION_COOKIE, token, max_age=int(_LIFETIME.total_seconds()), **_COOKIE_OPTIONS)

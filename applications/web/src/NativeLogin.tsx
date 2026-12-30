@@ -10,7 +10,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
   const [codeRequired, setCodeRequired] = useState(true);
   const [message, setMessage] = useState(() =>
     new URLSearchParams(location.search).get("telegram") === "failed"
-      ? "Не удалось войти через Telegram. Проверьте, что этот аккаунт связан с FinOps."
+      ? "Не удалось войти через Telegram. Попробуйте ещё раз."
       : ""
   );
   const [telegramEnabled, setTelegramEnabled] = useState(false);
