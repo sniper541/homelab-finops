@@ -148,6 +148,15 @@ def main():
         chart('RAM процесса API', 'bytes', ('process_resident_memory_bytes{job="monitoring/finops-api"}', '{{pod}}')),
         chart('Создание транзакций · результат запроса', 'reqps', *[(f'sum(rate({API}{{method="POST",route=~"/transactions|/bot/transactions",status=~"{status}"}}[$__rate_interval])) or {ZERO}', label) for status,label in [('2..','Приняты'),('[45]..','Отклонены')]], description='Результат HTTP-запроса на создание транзакции.'),
         chart('Доступность каждого экземпляра API', 'short', (UP, '{{pod}}')),
+        chart('Время выполнения запросов к БД · p95', 's', ('histogram_quantile(0.95, sum by(le) (rate(finops_db_query_duration_seconds_bucket[$__rate_interval])))', 'p95')),
+        chart('Авторизация и ограничения API', 'reqps',
+              (f'sum(rate({API}{{status=~"401|403"}}[$__rate_interval])) or {ZERO}', '401 / 403'),
+              (f'sum(rate({API}{{status="429"}}[$__rate_interval])) or {ZERO}', '429'),
+              (f'sum(rate({API}{{route=~"/auth/miniapp/.*",status=~"4.."}}[$__rate_interval])) or {ZERO}', 'Mini App · 4xx')),
+        chart('Возраст курсов валют', 's', ('time() - max(finops_fx_effective_timestamp_seconds > 0)', 'Возраст')),
+        chart('Обновление курсов валют', 'ops', ('sum by(result) (rate(finops_fx_refresh_total[$__rate_interval]))', '{{result}}')),
+        chart('Возраст проверки резервной копии', 's', ('time() - max(finops_backup_checked_timestamp_seconds)', 'Последняя проверка')),
+        stat('Резервная копия · восстановление', 'min(finops_backup_restored)', health=True),
     ])
     edge='traefik_service_requests_total{service=~"$service"}'
     dashboard('edge-web', '04 Веб-трафик и HTTPS', 'Весь внешний трафик проходит через Traefik. Выберите сервис, чтобы проверить его нагрузку, ошибки и время ответа.', [

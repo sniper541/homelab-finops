@@ -1,6 +1,6 @@
 """Currency precision and cached official RUB reference rates."""
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 from http.client import HTTPException, HTTPSConnection
 from threading import Lock
@@ -8,6 +8,7 @@ from time import monotonic
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
+from prometheus_client import Counter, Gauge
 from pydantic import AfterValidator
 from typing import Annotated
 
@@ -15,6 +16,10 @@ CURRENCY_MINOR_UNITS = dict(RUB=2, USD=2, EUR=2, THB=2, TRY=2, AED=2, CNY=2)
 SOURCE_URL = "https://www.cbr.ru/currency_base/daily/"
 MOSCOW = ZoneInfo("Europe/Moscow")
 MAX_XML_BYTES = 65536
+FX_EFFECTIVE = Gauge("finops_fx_effective_timestamp_seconds", "Effective date of the current reference rates")
+FX_REFRESH = Counter("finops_fx_refresh_total", "Attempts to update the reference rates", ["result"])
+for result in ("updated", "unavailable"):
+    FX_REFRESH.labels(result)
 
 
 def supported_currency(value: str) -> str:
@@ -101,9 +106,12 @@ class RateCache:
             previous, _ = self._snapshot
             if previous is not None and rates.effective_date < previous.effective_date:
                 raise ValueError("Reference rates moved backwards")
+            FX_EFFECTIVE.set(datetime.combine(rates.effective_date, time.min, tzinfo=MOSCOW).timestamp())
+            FX_REFRESH.labels("updated").inc()
             self._snapshot = (rates, False)
             self._next_refresh = monotonic() + 1800
         except (OSError, HTTPException, ValueError, ArithmeticError, ElementTree.ParseError):
+            FX_REFRESH.labels("unavailable").inc()
             previous, _ = self._snapshot
             self._snapshot = (previous, True)
             self._next_refresh = monotonic() + 300

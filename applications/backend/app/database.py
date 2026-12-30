@@ -7,7 +7,25 @@ from hashlib import sha256
 from threading import Lock
 
 import psycopg
+from prometheus_client import Histogram
 from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout, TooManyRequests
+
+
+DB_QUERY_DURATION = Histogram(
+    "finops_db_query_duration_seconds",
+    "Time spent executing database commands through the FinOps API",
+    buckets=(.001, .003, .01, .025, .05, .1, .25, .5, 1, 2.5, 5),
+)
+
+
+class TimedCursor(psycopg.Cursor):
+    def execute(self, query, params=None, *, prepare=None, binary=None):
+        with DB_QUERY_DURATION.time():
+            return super().execute(query, params, prepare=prepare, binary=binary)
+
+    def executemany(self, query, params_seq, *, returning=False):
+        with DB_QUERY_DURATION.time():
+            return super().executemany(query, params_seq, returning=returning)
 
 
 class DatabaseUnavailable(RuntimeError):
@@ -50,7 +68,7 @@ class LeaseConnection(psycopg.Connection):
     def connect(cls, conninfo="", **kwargs):
         options = _options()
         try:
-            conn = super().connect(**options, prepare_threshold=None)
+            conn = super().connect(**options, prepare_threshold=None, cursor_factory=TimedCursor)
         except psycopg.Error:
             # The pool logs connection failures. Never expose a dynamic username or DSN.
             raise DatabaseUnavailable("Database connection failed") from None
@@ -112,5 +130,5 @@ def get_connection():
     options = _options()
     pool = _pool
     if pool is None:
-        return psycopg.connect(**options)
+        return psycopg.connect(**options, cursor_factory=TimedCursor)
     return _borrow(pool)
