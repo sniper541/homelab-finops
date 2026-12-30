@@ -20,7 +20,7 @@ it("uses bearer, rejects redirects and excludes browser cookies", async () => {
   vi.stubGlobal("fetch",fetcher);
   await personalRequest("/me/ledger.json",new AbortController().signal);
   expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/\/me\/ledger\.json$/),expect.objectContaining({
-    redirect:"error", cache:"no-store", credentials:"omit",
+    redirect:"error", cache:"no-store", credentials:"include",
     headers:{Authorization:"Bearer synthetic",Accept:"application/json"}
   }));
 });

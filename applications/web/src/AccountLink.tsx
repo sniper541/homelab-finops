@@ -1,6 +1,6 @@
-import { bearerHeader, browserCredentials, nativeMode } from "./nativeAuth";
+import { bearerHeader, browserCredentials } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
-import { getAccessToken, keycloak } from "./auth";
+import { getAccessToken } from "./auth";
 import "./personal.css";
 
 type Action = "start" | "accept" | "confirm" | "cancel";
@@ -51,7 +51,7 @@ export default function AccountLink({owner}: {owner:boolean}) {
     setError("");
     try {
       const next = await exchange(action,input.trim(),controller.signal);
-      if (controller.signal.aborted || (!nativeMode && !keycloak.authenticated)) return;
+      if (controller.signal.aborted) return;
       setCode(next);
       setInput("");
       if (action === "confirm") window.location.reload();

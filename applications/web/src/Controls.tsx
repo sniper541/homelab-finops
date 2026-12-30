@@ -25,7 +25,7 @@ export function Announcement(){
 
 export function BackupStatus({backup}:{backup:Panel["backup"]}){
   return <section><h4>Проверка резервных копий</h4>
-    <p>Backup.ps1 · PostgreSQL · FinOps и Keycloak</p>
+    <p>Backup.ps1 · PostgreSQL · FinOps</p>
     <p>{backup?(backup.restored?"Восстановление проверено":"Ошибка восстановления")+" · "+
       new Date(backup.checked).toLocaleString():"Нет данных"}</p>
     <small>Последний переданный результат. Новые проверки регистрируются отдельно.</small>

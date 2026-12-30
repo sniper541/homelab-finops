@@ -1,10 +1,11 @@
-import { expect, it } from "vitest";
-import { useNativeLogin } from "./nativeAuth";
+import {expect,it,vi,afterEach} from "vitest";
+import {nativeRequest} from "./nativeAuth";
 
-it("opens local login by default and preserves only explicit fallback and callbacks", () => {
-  expect(useNativeLogin({pathname: "/", hash: ""})).toBe(true);
-  expect(useNativeLogin({pathname: "/native-login", hash: ""})).toBe(true);
-  expect(useNativeLogin({pathname: "/legacy-login", hash: ""})).toBe(false);
-  expect(useNativeLogin({pathname: "/", hash: "#state=a&code=b"})).toBe(false);
-  expect(useNativeLogin({pathname: "/", hash: "#error=denied&state=a"})).toBe(false);
+afterEach(() => {vi.unstubAllGlobals();});
+it("requires cookies and rejects redirects even with conflicting options", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  await nativeRequest("session", {credentials:"omit",redirect:"follow"});
+  expect(request).toHaveBeenCalledWith(expect.stringMatching(/auth\/native\/session$/),
+    {credentials:"include",redirect:"error",cache:"no-store"});
 });

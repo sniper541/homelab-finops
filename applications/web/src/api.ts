@@ -16,7 +16,7 @@ type DashboardData = {
 
 async function getJson<T>(path: string, token: string): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
-    credentials: browserCredentials("same-origin"), cache:"no-store",redirect:"error",
+    credentials: browserCredentials(), cache:"no-store",redirect:"error",
     headers: {
       Accept: "application/json",
       ...bearerHeader(token)

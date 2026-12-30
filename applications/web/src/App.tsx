@@ -15,13 +15,11 @@ import {
   LogOut,
   RefreshCcw,
   ShieldCheck,
-  UserRound,
-  MonitorSmartphone,
   Wallet
 } from "lucide-react";
 import AccountLink from "./AccountLink";
 import { getDashboardData, MissingProfile, type Holding } from "./api";
-import { AuthenticationError, keycloak, logout, profileUrl, sessionsUrl } from "./auth";
+import { AuthenticationError, logout } from "./auth";
 import Wallets, { moneyText } from "./Wallets";
 import PeriodReport, {type Selection} from "./PeriodReport";
 import HistoryPanel from "./HistoryPanel";
@@ -30,10 +28,7 @@ import ProfileSettings from "./ProfileSettings";
 import CategoryLibrary from "./CategoryLibrary";
 import Planning from "./Planning";
 import CsvImport from "./CsvImport";
-import AuthScreen from "./AuthScreen";
 import NativeLogin from "./NativeLogin";
-import NativeEnrollment from "./NativeEnrollment";
-import { nativeMode } from "./nativeAuth";
 import {
   type Category,
   type Transaction
@@ -107,16 +102,6 @@ function Dashboard({
             <CalendarDays aria-hidden="true" />
             Планы и лимиты
           </a>
-          {!nativeMode && <>
-          <a href={profileUrl} target="_blank" rel="noopener noreferrer" title="Открыть профиль Keycloak в новой вкладке">
-            <UserRound aria-hidden="true" />
-            Профиль
-          </a>
-          <a href={sessionsUrl} target="_blank" rel="noopener noreferrer" title="Открыть активные устройства Keycloak в новой вкладке">
-            <MonitorSmartphone aria-hidden="true" />
-            Устройства
-          </a>
-          </>}
         </nav>
 
         <div className="bot-card">
@@ -206,7 +191,7 @@ function Dashboard({
                 <span>Защита аккаунта</span>
                 <strong>
                   <Check aria-hidden="true" />
-                  {nativeMode ? "Вход FinOps" : "Единый вход"}
+                  Вход FinOps
                 </strong>
               </div>
             </div>
@@ -214,7 +199,6 @@ function Dashboard({
         </section>
         <PersonalData />
         <ProfileSettings onRefresh={onRefresh} />
-        {import.meta.env.VITE_NATIVE_LOGIN_PILOT === "enabled" && !nativeMode && <NativeEnrollment />}
       </section>
     </main>
   );
@@ -224,7 +208,7 @@ export default function App() {
   const [dashboard, setDashboard] = useState<DashboardState>(defaultState);
   const [isLoading, setIsLoading] = useState(false);
   const [missing,setMissing] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(keycloak.authenticated));
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [message, setMessage] = useState("");
 
   const acceptNativeSession = useCallback(() => {
@@ -237,7 +221,7 @@ export default function App() {
     setMessage("");
     try {
       const nextDashboard = await getDashboardData();
-      if (nativeMode || keycloak.authenticated) setDashboard(nextDashboard);
+      setDashboard(nextDashboard);
     } catch (error) {
       setDashboard(defaultState);
       setMessage(error instanceof Error ? error.message : "Не удалось загрузить данные.");
@@ -251,27 +235,17 @@ export default function App() {
   async function handleLogout() {
     try {
       await logout();
-      if (nativeMode) {
         setIsAuthenticated(false);
         setDashboard(defaultState);
-      }
     }
     catch { setMessage("Не удалось завершить сессию. Попробуйте выйти ещё раз."); }
   }
 
   useEffect(() => {
-    keycloak.onAuthLogout = () => {
-      setIsAuthenticated(false);
-      setDashboard(defaultState);
-      setMessage("Сессия завершена. Войдите снова.");
-    };
     if (isAuthenticated) void refreshDashboard();
-    return () => { keycloak.onAuthLogout = undefined; };
   }, [isAuthenticated]);
 
-  if (!isAuthenticated) return nativeMode
-    ? <NativeLogin onSignedIn={acceptNativeSession} />
-    : <AuthScreen message={message} />;
+  if (!isAuthenticated) return <NativeLogin onSignedIn={acceptNativeSession} />;
   if (missing) return <main className="link-page"><article>
     <h1>Подключить профиль бота</h1>
     <p>Вход выполнен. У этого аккаунта пока нет доступа к активному профилю FinOps.</p>

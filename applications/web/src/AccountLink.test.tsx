@@ -19,7 +19,7 @@ it("sends a proof only in a POST body and refuses redirects", async () => {
   vi.stubGlobal("fetch",fetcher);
   expect(await exchange("accept",code,signal)).toBe(code);
   expect(fetcher).toHaveBeenCalledWith(expect.stringMatching(/\/link\/accept$/), expect.objectContaining({
-    method:"POST", body:JSON.stringify({code}), cache:"no-store", redirect:"error", credentials:"omit"
+    method:"POST", body:JSON.stringify({code}), cache:"no-store", redirect:"error", credentials:"include"
   }));
   await expect(exchange("accept","bad",signal)).rejects.toThrow();
   expect(fetcher).toHaveBeenCalledTimes(1);

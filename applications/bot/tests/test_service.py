@@ -37,21 +37,12 @@ class BotIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('telegram_id',request.call_args.kwargs['json'])
         self.assertNotIn('user_id',request.call_args.kwargs['json'])
 
-    async def test_service_token_cache_and_renewal(self):
-        service_auth._token=None
-        response=MagicMock()
-        response.json.return_value={'access_token':'test-service-token','expires_in':300}
-        client=AsyncMock()
-        client.__aenter__.return_value=client
-        client.post.return_value=response
-        with patch.dict(os.environ,{'KEYCLOAK_TOKEN_URL':'https://identity.invalid/token','KEYCLOAK_CLIENT_SECRET':'nonfunctional-test-value'}), patch.object(service_auth.httpx,'AsyncClient',return_value=client):
-            self.assertEqual(await service_auth.access_token(),'test-service-token')
-            await service_auth.access_token()
-            self.assertEqual(client.post.await_count,1)
-            service_auth._expires=0
-            await service_auth.access_token()
-            self.assertEqual(client.post.await_count,2)
-            self.assertEqual(client.post.call_args.kwargs['data']['grant_type'],'client_credentials')
+    async def test_projected_token_rotation(self):
+        with patch.object(service_auth.Path, "read_text", side_effect=["one", "two", ""]):
+            self.assertEqual(await service_auth.authorization(), "Kubernetes one")
+            self.assertEqual(await service_auth.authorization(), "Kubernetes two")
+            with self.assertRaises(RuntimeError):
+                await service_auth.authorization()
 
 
 class PrivacyAndAmountTests(unittest.IsolatedAsyncioTestCase):

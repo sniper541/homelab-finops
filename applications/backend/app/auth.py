@@ -6,7 +6,6 @@ from uuid import UUID
 import jwt
 from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientError, PyJWTError
 
 from app.database import get_connection
@@ -16,26 +15,19 @@ from app.bot_identity import require_polling_identity
 from app.native_sessions import login_enabled_for_browser, SESSION_COOKIE, require_web_origin, session_identity
 
 
-KEYCLOAK_ISSUER = os.getenv(
-    "KEYCLOAK_ISSUER",
-    "https://auth.sniper541.com/realms/finops",
-)
-
-KEYCLOAK_JWKS_URL = os.getenv(
-    "KEYCLOAK_JWKS_URL",
-    "http://keycloak.keycloak.svc.cluster.local/realms/finops/protocol/openid-connect/certs",
-)
-KEYCLOAK_AUDIENCE = os.getenv("KEYCLOAK_AUDIENCE", "finops-api")
-BOT_CLIENT_ID = os.getenv("KEYCLOAK_BOT_CLIENT_ID", "finops-bot")
+# Stable namespace for previously bound Owner hashes. Never fetched.
+KEYCLOAK_ISSUER = "https://auth.sniper541.com/realms/finops"
+KEYCLOAK_AUDIENCE = "finops-api"
+BOT_CLIENT_ID = "finops-bot"
 
 bearer_scheme = HTTPBearer(auto_error=False)
-jwks_client = PyJWKClient(KEYCLOAK_JWKS_URL)
+jwks_client = None
 
 
 def verify_access_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    if jwks_client is None or credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Bearer token required",

@@ -1,5 +1,4 @@
 import { bearerHeader } from "./nativeAuth";
-import {  } from "./nativeAuth";
 import { useState } from "react";
 import type { Category } from "./domain";
 import { ledgerRequest } from "./Wallets";

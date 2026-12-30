@@ -18,7 +18,7 @@ const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
 async function post(path: string, signal?: AbortSignal, data?: object) {
   const token = await getAccessToken();
   const response = await fetch(base + path, {
-    method: "POST", credentials: browserCredentials("same-origin"), cache: "no-store", redirect: "error", signal,
+    method: "POST", credentials: browserCredentials(), cache: "no-store", redirect: "error", signal,
     headers: { ...bearerHeader(token), "Content-Type": "application/json" },
     body: data ? JSON.stringify(data) : undefined
   });

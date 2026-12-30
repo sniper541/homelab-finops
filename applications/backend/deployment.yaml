@@ -22,8 +22,6 @@ spec:
     metadata:
       labels:
         app: finops-api
-      annotations:
-        finops.sniper541.com/auth-issuer: "https://auth.sniper541.com/realms/finops"
 
     spec:
       serviceAccountName: finops-api
@@ -97,12 +95,6 @@ spec:
                 secretKeyRef:
                   name: finops-native-auth
                   key: FINOPS_TOTP_KEYS
-                  optional: true
-            - name: FINOPS_NATIVE_ENROLLMENT
-              valueFrom:
-                secretKeyRef:
-                  name: finops-native-auth
-                  key: FINOPS_NATIVE_ENROLLMENT
                   optional: true
             - name: FINOPS_NATIVE_PASSWORD_ONLY
               value: "enabled"

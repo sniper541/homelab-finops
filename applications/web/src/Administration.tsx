@@ -1,7 +1,6 @@
 import Controls from "./Controls";
 import {useEffect,useRef,useState} from "react";
-import {keycloak, logout} from "./auth";
-import {nativeMode} from "./nativeAuth";
+import {logout} from "./auth";
 import {ledgerRequest} from "./Wallets";
 
 type Counts={users:number;enabled:number;new_7d:number;transactions:number;dau:number;wau:number;mau:number;
@@ -27,7 +26,7 @@ export function Counters({data}:{data:Counts}) {
   </section>;
 }
 
-function InfrastructureLinks(){
+export function InfrastructureLinks(){
   const services=[
     {label:"Grafana",href:"https://grafana.sniper541.com/"},
     {label:"Argo CD",href:"https://argocd.sniper541.com/"},
@@ -67,7 +66,7 @@ export default function Administration(){
   const [codeRequired,setCodeRequired]=useState(true);
   const [verified,verify]=useState<boolean>();
   const [nativeOwner,setNativeOwner]=useState(false);
-  const owner=nativeMode ? nativeOwner : keycloak.hasResourceRole?.("finops-owner","finops-api");
+  const owner=nativeOwner;
   const [busy,wait]=useState(false);
   const pending=useRef<AbortController | null>(null);
   useEffect(()=>()=>pending.current?.abort(),[]);
@@ -113,12 +112,7 @@ export default function Administration(){
         :"Для нового подтверждения войдите со своим паролем."}</p>
       <button type="button" className="ghost-button" onClick={()=>{
         fail(false);
-        if(nativeMode){
           void logout().then(()=>window.location.replace("/native-login")).catch(()=>fail(true));
-          return;
-        }
-        const stepUp=codeRequired?{acr:{values:["2"],essential:true}}:{};
-        void keycloak.login({prompt:"login",maxAge:0,...stepUp}).catch(()=>fail(true));
       }}>{codeRequired?"Войти с подтверждением MFA":"Повторно войти по паролю"}</button>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified

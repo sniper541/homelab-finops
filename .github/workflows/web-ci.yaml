@@ -65,7 +65,6 @@ jobs:
           build-args: |
             VITE_API_BASE_URL=https://api.sniper541.com
             VITE_REGISTRATION_ENABLED=${{ vars.FINOPS_REGISTRATION_ENABLED || 'false' }}
-            VITE_NATIVE_LOGIN_PILOT=${{ vars.FINOPS_NATIVE_LOGIN_PILOT || 'enabled' }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest

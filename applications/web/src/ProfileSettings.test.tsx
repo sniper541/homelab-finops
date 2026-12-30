@@ -1,6 +1,6 @@
 import {it,expect,vi,afterEach} from "vitest";
 import {renderToStaticMarkup} from "react-dom/server";
-vi.mock("./auth",()=>({keycloak:{hasResourceRole:()=>false},getAccessToken:async()=>"synthetic"}));
+vi.mock("./auth",()=>({getAccessToken:async()=>"synthetic"}));
 import ProfileSettings,{personalApi} from "./ProfileSettings";
 afterEach(()=>vi.unstubAllGlobals());
 it("never loads or submits private settings on mount",()=>{
@@ -15,7 +15,7 @@ it("sends a request with an idempotency key and no credentials in URL",async()=>
   vi.stubGlobal("fetch",mock);
   await personalApi("deletion-request",new AbortController().signal,{confirm:true},"test");
   expect(mock).toHaveBeenCalledWith(expect.stringMatching(/\/me\/deletion-request$/),expect.objectContaining({
-    method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+    method:"POST",credentials:"include",redirect:"error",cache:"no-store",
     headers:expect.objectContaining({"Idempotency-Key":"test"})
   }));
 });
