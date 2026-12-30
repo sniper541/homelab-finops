@@ -64,3 +64,20 @@ spec:
   endpoints:
     - port: metrics
       interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: finops-logs
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  selector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [finops-alloy, finops-loki]
+  podMetricsEndpoints:
+    - port: http
+      interval: 30s

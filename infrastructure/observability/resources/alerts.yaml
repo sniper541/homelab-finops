@@ -124,7 +124,7 @@ spec:
             summary: Node memory usage exceeds 90%
             description: Review the largest workloads. Check available VM memory before raising workload limits.
         - alert: FinOpsTargetDown
-          expr: up{job=~"monitoring/finops-api|monitoring/finops-bot|monitoring/traefik|postgres-exporter|grafana"} == 0
+          expr: up{job=~"monitoring/finops-api|monitoring/finops-bot|monitoring/finops-logs|monitoring/traefik|postgres-exporter|grafana"} == 0
           for: 5m
           labels:
             severity: warning
