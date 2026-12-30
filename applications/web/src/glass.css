@@ -325,6 +325,8 @@
 }
 
 @media (max-width: 840px) {
+  .workspace-chrome { z-index: 2; }
+
   .workspace-light {
     mask-image: linear-gradient(black, transparent);
   }
