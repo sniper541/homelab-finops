@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowUpRight, Eye, EyeOff, Wallet } from "lucide-react";
+import { ArrowUpRight, ChartNoAxesCombined, Eye, EyeOff, Send, Wallet } from "lucide-react";
 
 import { nativeRequest } from "./nativeAuth";
 
@@ -10,6 +10,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
   const [codeRequired, setCodeRequired] = useState(true);
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [help, setHelp] = useState<"telegram" | "register" | "recovery" | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,36 +75,66 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
     }
   }
 
-  return <main className="welcome-page native-login-page">
+  return <main className="welcome-page">
     <div className="access-scene" aria-hidden="true"><i /><i /><i /></div>
-    <a className="welcome-logo" href="/" aria-label="FinOps — главная"><Wallet /><span>FinOps<span className="welcome-logo-dot">.</span></span></a>
-    <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending}>
-      <h2 id="native-login-title">Вход в FinOps</h2>
-      <p className="welcome-auth-description">Войдите, чтобы вернуться к своим финансам.</p>
-      {message && <p className="welcome-error" role="alert">{message}</p>}
-      {available && <form onSubmit={signIn}>
-        <fieldset className="auth-form native-login-fields" disabled={pending}>
-          <label htmlFor="native-email">
-            Электронная почта
-            <input id="native-email" name="email" type="email" autoComplete="username" required maxLength={254} />
-          </label>
-          <div className="native-login-password">
-            <label htmlFor="native-password">
-              Пароль FinOps
-              <input id="native-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={1024} />
+    <header className="welcome-header">
+      <a className="welcome-logo" href="/" aria-label="FinOps — главная"><Wallet /><span>FinOps<span className="welcome-logo-dot">.</span></span></a>
+      <span className="welcome-owner">by Sniper541</span>
+    </header>
+    <div className="welcome-layout">
+      <section className="welcome-story" aria-labelledby="welcome-title">
+        <h1 id="welcome-title">Ваши финансы.<br /><span>В ясной картине.</span></h1>
+        <p>Записывайте доходы и расходы, следите за остатками на счетах и смотрите, на что уходят деньги.</p>
+        <div className="welcome-ledger" aria-label="Возможности FinOps">
+          <div><Wallet aria-hidden="true" /><span>Баланс</span><span>Остатки на счетах</span></div>
+          <div><ChartNoAxesCombined aria-hidden="true" /><span>Аналитика</span><span>Доходы и расходы</span></div>
+          <div><ArrowUpRight aria-hidden="true" /><span>История</span><span>Все операции</span></div>
+        </div>
+      </section>
+      <section className="welcome-auth native-login-panel" aria-labelledby="native-login-title" aria-busy={pending}>
+        <h2 id="native-login-title">Вход в FinOps</h2>
+        <p className="welcome-auth-description">Войдите, чтобы вернуться к своим финансам.</p>
+        {message && <p className="welcome-error" role="alert">{message}</p>}
+        {available && <form onSubmit={signIn}>
+          <fieldset className="auth-form native-login-fields" disabled={pending}>
+            <label htmlFor="native-email">
+              Электронная почта
+              <input id="native-email" name="email" type="email" autoComplete="username" required maxLength={254} />
             </label>
-            <button type="button" onClick={() => setShowPassword(value => !value)}
-              aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} aria-controls="native-password">
-              {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
-            </button>
+            <div className="native-login-password">
+              <label htmlFor="native-password">
+                Пароль FinOps
+                <input id="native-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required maxLength={1024} />
+              </label>
+              <button type="button" onClick={() => setShowPassword(value => !value)}
+                aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} aria-controls="native-password">
+                {showPassword ? <EyeOff aria-hidden="true" size={18} /> : <Eye aria-hidden="true" size={18} />}
+              </button>
+            </div>
+            {codeRequired && <label htmlFor="native-code">
+              Шестизначный код из приложения
+              <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+            </label>}
+            <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
+          </fieldset>
+        </form>}
+        {available && <>
+          <button className="welcome-telegram" type="button" onClick={() => setHelp("telegram")}>
+            <Send aria-hidden="true" size={18} />
+            Войти через Telegram
+          </button>
+          <div className="native-login-return">
+            <button type="button" onClick={() => setHelp("register")}>Зарегистрироваться</button>
+            <button type="button" onClick={() => setHelp("recovery")}>Восстановить пароль</button>
           </div>
-          {codeRequired && <label htmlFor="native-code">
-            Шестизначный код из приложения
-            <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
-          </label>}
-          <button className="welcome-sign-in" type="submit">{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></button>
-        </fieldset>
-      </form>}
-    </section>
+          <div className="native-login-help" role="status">
+            {help === "telegram" && "Вход через Telegram пока недоступен. Войдите по электронной почте и паролю FinOps."}
+            {help === "register" && "Регистрация через сайт пока закрыта."}
+            {help === "recovery" && "Восстановление пароля по электронной почте пока недоступно. Обратитесь к администратору FinOps."}
+          </div>
+        </>}
+      </section>
+    </div>
+    <footer className="welcome-bottom"><span>FinOps · Личный кабинет</span></footer>
   </main>;
 }
