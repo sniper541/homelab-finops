@@ -1,0 +1,19 @@
+# API FinOps
+
+Рабочий базовый URL — [api.sniper541.com](https://api.sniper541.com/). Публичные пробы `GET /health/live`, `GET /health/ready` и версия `GET /version` доступны без рабочего профиля. Перед автоматизацией сверяйте схему OpenAPI экземпляра API и модели Pydantic в исходниках.
+
+| Назначение | Маршруты |
+| --- | --- |
+| Web-вход | `/auth/native/policy`, `/auth/native/login`, `/auth/native/session`, `/auth/native/telegram` |
+| Mini App | `POST /auth/miniapp/launch`, `POST /auth/miniapp/resume`, `POST /auth/miniapp/logout` |
+| Кошельки и остатки | `GET /wallets`, `GET /wallets/totals` |
+| Проводки | `POST /entries`, `PUT /entries/{entry_id}`, `GET /transactions`, `POST /transactions/search` |
+| Категории | `GET /categories`, `POST /categories`, `PATCH /categories/{category_id}` |
+| Планирование и отчёт | `GET /plans`, `POST /plans/rules`, `GET /reports/summary` |
+| CSV | `POST /imports/csv/preview`, `POST /imports/csv/confirm` |
+| Профиль и администрирование | `/me/preferences`, `/admin/session-check`, `/admin/summary` |
+| Бот | `/bot/*`, отдельная авторизация Kubernetes |
+
+Web и Mini App получают HttpOnly Cookie. Изменяющие запросы с Cookie проходят проверку Origin. Для идемпотентной записи используйте один и тот же `Idempotency-Key` при повторе той же операции. Обновление записи передаёт последнюю версию. При HTTP 409 обновите состояние перед повторной правкой.
+
+При HTTP 401 требуется новый вход, при 403 проверьте право и контекст. При временной перегрузке возможны 429 и 503. Учитывайте `Retry-After` при его наличии. Для поддержки сохраняйте код и серверный `X-Request-ID`. Удаляйте из отчётов Cookie, токены, коды и тела финансовых запросов.
