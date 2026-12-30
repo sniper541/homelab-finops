@@ -1,5 +1,6 @@
 import asyncio
 import pathlib
+from urllib.parse import parse_qs
 import sys
 import tempfile
 import unittest
@@ -79,6 +80,43 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         cb={"id":"abc","data":"settings","from":self.msg["from"],"message":self.msg,"chat_instance":"test"}
         await self.app.process_update(Update.de_json({"update_id":101,"callback_query":cb},self.app.bot))
         self.assertEqual([x.url.path for x in self.calls[-2:]],["/answerCallbackQuery","/sendMessage"])
+
+    async def test_menu_edits_or_recovers_without_repeating_an_uncertain_request(self):
+        sender = self.msg["from"]
+        protected = {**self.msg, "from": self.bot, "has_protected_content": True}
+        self.responses["editMessageText"] = protected
+        report = {"totals": [{"currency": "USD", "income": "10.00", "expense": "2.00"}]}
+        api = AsyncMock(return_value=report)
+        for i, (message, result, expected) in enumerate((
+            (protected, protected, ["/editMessageText"]),
+            (protected, httpx.Response(400, json={"ok": False, "description": "Bad Request: message to edit not found"}),
+             ["/editMessageText", "/sendMessage"]),
+            ({**protected, "date": 0}, protected, ["/sendMessage"]),
+            (protected, httpx.Response(400, json={"ok": False, "description": "Bad Request: message is not modified"}),
+             ["/editMessageText"]),
+            (protected, httpx.ReadTimeout("missing receipt"), ["/editMessageText"]),
+        ), start=200):
+            self.responses["editMessageText"] = result
+            cb = dict(id=str(i), data="nav:home", message=message, chat_instance="test", **{"from": sender})
+            offset = len(self.calls)
+            with patch.object(main, "api_request", api):
+                await self.app.process_update(Update.de_json({"update_id": i, "callback_query": cb}, self.app.bot))
+            calls = self.calls[offset:]
+            self.assertEqual([x.url.path for x in calls], ["/answerCallbackQuery", *expected])
+            fields = parse_qs(calls[-1].content.decode())
+            self.assertIn("USD · Доходы 10.00 · Расходы 2.00", fields["text"][0])
+            if expected[-1] == "/sendMessage":
+                self.assertEqual(fields["protect_content"], ["true"])
+        for request in api.await_args_list:
+            self.assertEqual(request.args, ("GET", "/reports/period"))
+
+    async def test_menu_keeps_actions_when_finops_api_times_out(self):
+        cb = dict(id="test", data="nav:home", message=self.msg, chat_instance="test", **{"from": self.msg["from"]})
+        with patch.object(main, "api_request", AsyncMock(side_effect=httpx.ReadTimeout("timeout"))):
+            await self.app.process_update(Update.de_json({"update_id": 201, "callback_query": cb}, self.app.bot))
+        fields = parse_qs(self.calls[-1].content.decode())
+        self.assertIn("Итоги временно недоступны", fields["text"][0])
+        self.assertIn("add_expense", fields["reply_markup"][0])
 
     async def test_destination(self):
         for suffix in [".invalid/getMe","/botsecret/getMe","/file/bot/123","/getMe?token=x","/../getMe"]:

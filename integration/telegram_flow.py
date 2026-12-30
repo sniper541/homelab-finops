@@ -49,15 +49,20 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes
     message = dict(message_id=7, date=100, chat=dict(id=10101, type="private"), **{"from":person})
     identity = dict(id=gateway.BOT_ID, is_bot=True, first_name="Demo", username="sniper541_finops_bot")
 
+    protected = False
+
     def serve(request):
+        nonlocal protected
         if request.url.path == "/getMe":
             result = identity
         elif request.url.path == "/answerCallbackQuery":
             result = True
         else:
-            assert request.url.path == "/sendMessage"
+            assert request.url.path in ("/sendMessage", "/editMessageText")
             import json
             fields=parse_qs(request.content.decode())
+            if request.url.path == "/sendMessage":
+                protected = fields.get("protect_content") == ["true"]
             buttons.clear()
             for group in json.loads(fields.get("reply_markup",["{}"])[0]).get("inline_keyboard",[]):
                 buttons.extend(b.get("callback_data","") for b in group)
@@ -75,7 +80,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes
 
     async def dispatch(i, text, callback=False):
         if callback:
-            body = {"callback_query":dict(id=str(i),data=text,message=message,chat_instance="test",**{"from":person})}
+            body = {"callback_query":dict(id=str(i),data=text,message=dict(message, has_protected_content=protected),chat_instance="test",**{"from":person})}
         else:
             body = {"message":dict(message,text=text)}
             if text.startswith("/"):
@@ -86,6 +91,13 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes
 
     try:
         await dispatch(1,"/start")
+        assert "Текущий месяц" in replies[-1]
+        assert {"add_income", "add_expense", "transfer", "balance:0", "period:month", "transactions"} <= set(buttons)
+        await dispatch(88, "nav:more", True)
+        assert {"plans", "reminders:0", "settings", "nav:home"} <= set(buttons)
+        await dispatch(89, "nav:home", True)
+        assert "Текущий месяц" in replies[-1]
+
         async def click(action):
             key = next(x for x in buttons if ":"+action+":" in x)
             assert len(key.encode()) <= 64
@@ -107,7 +119,10 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes
             await dispatch(i,"add_"+kind,True)
             await dispatch(i+1,money)
             await dispatch(i+2,next(b for b in buttons if b.startswith("category:") and b.endswith(":"+str(cat["id"]))),True)
-            await dispatch(i+3,"-")
+            if kind == "income":
+                await dispatch(i+3, next(b for b in buttons if b.startswith("skip_note:")), True)
+            else:
+                await dispatch(i+3, "-")
             assert "Подтвердить" in replies[-1]
             before=len((await client.get("/transactions",headers=owner)).json())
             assert before==(0 if kind=="income" else 1)
@@ -147,7 +162,7 @@ async def test_bot_to_ledger(client, users, issue_token, monkeypatch, kubernetes
         application = bot.build(worker)
         await application.initialize()
         monkeypatch.setattr(bot.httpx,"AsyncClient",mock_client)
-        await dispatch(68,"/resume")
+        await dispatch(68, "nav:resume", True)
         assert "Подтвердить" in replies[-1] and "Продукты" in replies[-1]
         assert old not in buttons
         await dispatch(69,old,True)

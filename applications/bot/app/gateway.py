@@ -67,7 +67,8 @@ class Worker(BaseRequest):
         endpoint = url.rsplit("/", 1)[1]
         headers = {"Authorization": "Bearer " + self._secret}
         # Isolate long polls and replies on this route. Keep one shared SDK client.
-        if endpoint in {"getUpdates", "sendMessage", "answerCallbackQuery"}:
+        isolated = endpoint in {"getUpdates", "sendMessage", "answerCallbackQuery", "editMessageText"}
+        if isolated:
             headers["Connection"] = "close"
         try:
             res = await self.client.request(
@@ -75,7 +76,7 @@ class Worker(BaseRequest):
                 timeout=httpx.Timeout(20, read=65 if url.endswith("/getUpdates") else 20,
                                       connect=8, pool=5, write=40), **body)
         except httpx.TimeoutException as exc:
-            print("Worker timeout", endpoint if endpoint in {"getUpdates", "sendMessage", "answerCallbackQuery"} else "method", type(exc).__name__, flush=True)
+            print("Worker timeout", endpoint if isolated else "method", type(exc).__name__, flush=True)
             raise TimedOut() from None
         except httpx.HTTPError:
             raise NetworkError("Worker connection failed") from None
@@ -97,8 +98,20 @@ class Worker(BaseRequest):
             except ValueError:
                 pass
             raise NetworkError("Invalid Worker response")
-        # No raw response text (including Cloudflare error pages) in SDK errors.
-        return code, json.dumps({"ok": False, "description": f"Gateway HTTP {code}"}).encode()
+        # Pass only fixed edit statuses that let the bot safely choose whether to send a new screen.
+        description = f"Gateway HTTP {code}"
+        if code == 400 and endpoint == "editMessageText":
+            try:
+                reason = res.json().get("description")
+            except (ValueError, AttributeError):
+                reason = None
+            if reason == "Bad Request: message to edit not found":
+                description = "message to edit not found"
+            elif reason == "Bad Request: message can't be edited":
+                description = "message can't be edited"
+            elif isinstance(reason, str) and reason.startswith("Bad Request: message is not modified"):
+                description = "message is not modified"
+        return code, json.dumps({"ok": False, "description": description}).encode()
 
 
 def delay_for(exc, failures):

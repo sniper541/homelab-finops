@@ -22,7 +22,7 @@ def label(row):
     return f"{sign}{row['amount_text']} {row['currency'] or 'без валюты'} · {row['category']['name']}"
 
 
-async def browse(update, context, request, ack, parse, menu):
+async def browse(update, context, request, ack, parse, menu, show_screen, home_button):
     uid, msg, query = update.effective_user.id, update.effective_message, update.callback_query
     if query:
         await ack(query)
@@ -41,11 +41,11 @@ async def browse(update, context, request, ack, parse, menu):
             filters.update(start=first.isoformat(),end=last.isoformat())
         state = context.user_data["history"] = dict(filters=filters)
     elif not state or time.monotonic()>=state["expires"]:
-        await msg.reply_text("Откройте свежую историю /history.")
+        await show_screen(update, "Откройте свежую историю /history.", menu(), edit=False)
         return END
     elif query:
         if query.data not in state["buttons"]:
-            await msg.reply_text("Кнопка устарела. Обновите /history.")
+            await show_screen(update, "Кнопка устарела. Обновите /history.", edit=False)
             return END
         action,arg = state["buttons"][query.data]
     elif state.get("editing"):
@@ -68,8 +68,7 @@ async def browse(update, context, request, ack, parse, menu):
         return InlineKeyboardButton(text,callback_data=key)
 
     async def show(text,keys):
-        await msg.reply_text(text,reply_markup=InlineKeyboardMarkup(keys),protect_content=True,
-                             disable_web_page_preview=True)
+        await show_screen(update, text, InlineKeyboardMarkup(keys + [[home_button()]]))
         return END
 
     f = state["filters"]
@@ -134,7 +133,7 @@ async def browse(update, context, request, ack, parse, menu):
             return await show(detail,keys+[back])
         if action=="edit":
             state["editing"] = True
-            await msg.reply_text(f"Введите новую сумму в {row['currency']} или /cancel.")
+            await show_screen(update, f"Введите новую сумму в {row['currency']} или /cancel.")
             return EDIT
         if action in ("trash","restore","amount"):
             title = {"trash":"Перенести в корзину?","restore":"Восстановить?",
@@ -151,8 +150,8 @@ async def browse(update, context, request, ack, parse, menu):
             else:
                 await request("POST",f"/transactions/{row['id']}/{mode}",telegram_id=uid,
                               params={"version":row["version"]})
-            await msg.reply_text("Готово. Проверить /history.",reply_markup=menu())
+            await show_screen(update, "Готово. Проверить /history.", menu(), edit=False)
             return END
     except (httpx.HTTPError,RuntimeError,KeyError,ValueError):
-        await msg.reply_text("Обновите /history и проверьте состояние операции перед повтором.")
+        await show_screen(update, "Обновите /history и проверьте состояние операции перед повтором.", menu(), edit=False)
     return END
