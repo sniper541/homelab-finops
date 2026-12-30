@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
 import { History, RotateCcw, Trash2 } from "lucide-react";
 import { getAccessToken } from "./auth";
@@ -17,8 +17,8 @@ const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 async function post(path: string, signal?: AbortSignal, data?: object) {
   const token = await getAccessToken();
-  const response = await fetch(base + path, {
-    method: "POST", credentials: browserCredentials(), cache: "no-store", redirect: "error", signal,
+  const response = await browserFetch(base + path, {
+    method: "POST", cache: "no-store", redirect: "error", signal,
     headers: { ...bearerHeader(token), "Content-Type": "application/json" },
     body: data ? JSON.stringify(data) : undefined
   });

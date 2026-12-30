@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
 import { getAccessToken } from "./auth";
 import "./personal.css";
@@ -11,8 +11,8 @@ export async function exchange(action: Action, input: string, signal: AbortSigna
   const withCode = action === "accept" || action === "confirm";
   if (withCode && !valid.test(input)) throw new Error("Проверьте код из личного чата с ботом.");
   const token = await getAccessToken();
-  const response = await fetch(api + "/link/" + action, {
-    method:"POST", cache:"no-store", credentials:browserCredentials(), redirect:"error", signal,
+  const response = await browserFetch(api + "/link/" + action, {
+    method:"POST", cache:"no-store",  redirect:"error", signal,
     headers:{"Content-Type":"application/json", ...bearerHeader(token)},
     body: JSON.stringify(withCode ? {code:input} : {})
   });

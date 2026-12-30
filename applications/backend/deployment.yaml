@@ -88,6 +88,8 @@ spec:
                 name: finops-api-config
 
           env:
+            - name: FINOPS_MINIAPP
+              value: "enabled"
             - name: FINOPS_BOT_KUBERNETES_AUTH
               value: "enabled"
             - name: FINOPS_TOTP_KEYS

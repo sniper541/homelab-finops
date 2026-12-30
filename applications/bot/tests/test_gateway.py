@@ -1,4 +1,5 @@
 import asyncio
+import os
 import pathlib
 from urllib.parse import parse_qs
 import sys
@@ -71,6 +72,18 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("multipart",self.calls[-1].headers["Content-Type"])
         await self.worker.do_request(gw.ORIGIN+"/getMe","GET")
         self.assertEqual(self.calls[-1].method,"GET")
+
+    def test_cabinet_button_tracks_rollout_flag(self):
+        with patch.dict(os.environ, {"FINOPS_MINIAPP": ""}):
+            button = main.main_menu().inline_keyboard[-1][0]
+            self.assertEqual(button.url, f"{main.WEB_URL}/")
+            self.assertIsNone(button.web_app)
+        with patch.dict(os.environ, {"FINOPS_MINIAPP": "enabled"}):
+            button = main.main_menu().inline_keyboard[-1][0]
+            self.assertIsNone(button.url)
+            self.assertEqual(button.web_app.url, f"{main.WEB_URL}/miniapp")
+            browser_link = main.more_menu().inline_keyboard[-2][0]
+            self.assertEqual(browser_link.url, f"{main.WEB_URL}/")
 
     async def test_private_start_and_callback(self):
         m={**self.msg,"text":"/start","entities":[{"type":"bot_command","offset":0,"length":6}]}

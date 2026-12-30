@@ -29,6 +29,8 @@ import CategoryLibrary from "./CategoryLibrary";
 import Planning from "./Planning";
 import CsvImport from "./CsvImport";
 import NativeLogin from "./NativeLogin";
+import { MiniAppEntry, MiniAppFullscreen } from "./MiniAppEntry";
+import { isMiniApp, logoutMiniApp, telegramApp } from "./miniApp";
 import { GlassDetailSetting, useEntryGlass } from "./EntryGlass";
 import {
   type Category,
@@ -112,6 +114,15 @@ function Dashboard({
     window.addEventListener("hashchange", syncLocation);
     return () => window.removeEventListener("hashchange", syncLocation);
   }, []);
+
+  useEffect(() => {
+    const back = isMiniApp() ? telegramApp()?.BackButton : undefined;
+    if (!back || current === "#dashboard") return;
+    const goHome = () => { location.hash = "#dashboard"; };
+    back.onClick(goHome);
+    back.show();
+    return () => { back.offClick(goHome); back.hide(); };
+  }, [current]);
 
   function locationState(hash: string) {
     return current === hash ? "location" : undefined;
@@ -198,6 +209,7 @@ function Dashboard({
           </div>
 
           <div className="topbar__actions">
+            {isMiniApp() && <MiniAppFullscreen />}
             <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true" />Счета</a>
             <button className="primary-button" type="button" onClick={onRefresh} disabled={isLoading} aria-busy={isLoading} data-glass-host={effects ? "" : undefined}>
               {effects && <effects.ActionGlass />}
@@ -280,6 +292,9 @@ export default function App() {
   const [missing,setMissing] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [message, setMessage] = useState("");
+  const [miniClosed, setMiniClosed] = useState(false);
+  const mini = isMiniApp();
+  const epoch = useRef(0);
 
   const acceptNativeSession = useCallback(() => {
     setMessage("");
@@ -287,26 +302,39 @@ export default function App() {
   }, []);
 
   async function refreshDashboard() {
+    const request = ++epoch.current;
     setIsLoading(true);
     setMessage("");
     try {
       const nextDashboard = await getDashboardData();
-      setDashboard(nextDashboard);
+      if (request === epoch.current) setDashboard(nextDashboard);
     } catch (error) {
+      if (request !== epoch.current) return;
       setDashboard(defaultState);
       setMessage(error instanceof Error ? error.message : "Не удалось загрузить данные.");
-      if (error instanceof MissingProfile) setMissing(true);
-      else if (error instanceof AuthenticationError) setIsAuthenticated(false);
+      if (error instanceof MissingProfile && !mini) setMissing(true);
+      else if (error instanceof AuthenticationError) {
+        setIsAuthenticated(false);
+        if (mini) setMiniClosed(true);
+      }
     } finally {
-      setIsLoading(false);
+      if (request === epoch.current) setIsLoading(false);
     }
   }
 
   async function handleLogout() {
     try {
-      await logout();
-        setIsAuthenticated(false);
-        setDashboard(defaultState);
+      if (mini) {
+        if (!await logoutMiniApp()) throw new AuthenticationError("Не удалось выйти.");
+        setMiniClosed(true);
+      } else {
+        await logout();
+      }
+      epoch.current++;
+      setIsLoading(false);
+      setIsAuthenticated(false);
+      setMissing(false);
+      setDashboard(defaultState);
     }
     catch { setMessage("Не удалось завершить сессию. Попробуйте выйти ещё раз."); }
   }
@@ -315,7 +343,21 @@ export default function App() {
     if (isAuthenticated) void refreshDashboard();
   }, [isAuthenticated]);
 
-  if (!isAuthenticated) return <NativeLogin onSignedIn={acceptNativeSession} />;
+  useEffect(() => {
+    const app = mini && isAuthenticated ? telegramApp() : undefined;
+    if (!app) return;
+    const refresh = () => { void refreshDashboard(); };
+    if (app.isVersionAtLeast?.("8.0")) {
+      app.onEvent("activated", refresh);
+      return () => app.offEvent("activated", refresh);
+    }
+    const onVisible = () => { if (!document.hidden) refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [mini, isAuthenticated]);
+
+  if (!isAuthenticated) return mini ? <MiniAppEntry onSignedIn={acceptNativeSession} closed={miniClosed} /> :
+    <NativeLogin onSignedIn={acceptNativeSession} />;
   if (missing) return <main className="link-page"><article>
     <h1>Подключить профиль бота</h1>
     <p>Вход выполнен. У этого аккаунта пока нет доступа к активному профилю FinOps.</p>

@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Wallet, CreditCard, Banknote, Landmark, PiggyBank, Coins, Pencil, Plus, ArrowLeftRight, X, Archive } from "lucide-react";
@@ -22,7 +22,7 @@ export function moneyText(value:string, currency:string) {
 
 export async function ledgerRequest(path:string, options:RequestInit={}) {
   const token=await getAccessToken();
-  const response=await fetch(base+path,{...options,redirect:"error",credentials:browserCredentials(),cache:"no-store",headers:{
+  const response=await browserFetch(base+path,{...options,redirect:"error",cache:"no-store",headers:{
     ...options.headers, ...bearerHeader(token), Accept:"application/json"
   }});
   if(path==="/entries" && response.status===404)throw new Error("Счёт или категория недоступны. Обновите страницу.");

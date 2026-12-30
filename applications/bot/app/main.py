@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import httpx
 from service_auth import authorization
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MaybeInaccessibleMessage, Message, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MaybeInaccessibleMessage, Message, Update, WebAppInfo
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import (
     Application,
@@ -31,6 +31,7 @@ from uuid import NAMESPACE_URL, uuid5
 from gateway import BOT_ID, ORIGIN, serve
 
 API_URL = os.getenv("FINOPS_API_URL", "https://api.sniper541.com")
+WEB_URL = "https://app.sniper541.com"
 
 AMOUNT, CATEGORY, DESCRIPTION, WALLET, CONFIRM, RATE = range(6)
 
@@ -60,6 +61,9 @@ def home_button():
 
 
 def main_menu():
+    cabinet = InlineKeyboardButton("Открыть кабинет", url=f"{WEB_URL}/")
+    if os.getenv("FINOPS_MINIAPP") == "enabled":
+        cabinet = InlineKeyboardButton("Открыть кабинет", web_app=WebAppInfo(f"{WEB_URL}/miniapp"))
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("💰 Доход", callback_data="add_income"),
          InlineKeyboardButton("💸 Расход", callback_data="add_expense")],
@@ -69,7 +73,7 @@ def main_menu():
          InlineKeyboardButton("История", callback_data="transactions")],
         [InlineKeyboardButton("Продолжить ввод", callback_data="nav:resume"),
          InlineKeyboardButton("Ещё", callback_data="nav:more")],
-        [InlineKeyboardButton("Открыть кабинет", url="https://app.sniper541.com/")],
+        [cabinet],
     ])
 
 
@@ -81,6 +85,7 @@ def more_menu():
          InlineKeyboardButton("Настройки", callback_data="settings")],
         [InlineKeyboardButton("Начало работы", callback_data="setup"),
          InlineKeyboardButton("Помощь", callback_data="help")],
+        [InlineKeyboardButton("Открыть в браузере", url=f"{WEB_URL}/")],
         [home_button()],
     ])
 

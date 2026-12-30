@@ -2,7 +2,7 @@
 
 ## Текущий этап и следующий шаг
 
-[27D · Telegram](ROADMAP_DETAILS.md#stage-27d) развёрнут в production. Образ бота `c66910c`, GitOps `7da64c2`, готова одна реплика. Компактное меню, быстрый ввод и восстановление черновика прошли [автоматическую проверку](TESTING.md#telegram-27d). Открыта ручная приёмка в личном чате владельца. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c). Результаты вывода Kafka, Vault и Keycloak собраны в [архиве](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
+[27E · Telegram Mini App](ROADMAP_DETAILS.md#stage-27e) подготовлен к выпуску. Рабочая БД переведена на `a62910ed9b42` после проверки внешней копии и пробной миграции. Сначала выпустить API и Web и подтвердить отказ на недействительный запуск, затем включить кнопку бота и проверить реальные Telegram WebView на Android/iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут, владелец разрешил перейти дальше. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 ### Результаты поставок
 

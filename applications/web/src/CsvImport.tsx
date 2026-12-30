@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import {useEffect,useRef,useState} from "react";
 import {getAccessToken} from "./auth";
 import {ledgerRequest,moneyText} from "./Wallets";
@@ -13,8 +13,8 @@ const api=import.meta.env.VITE_API_BASE_URL??"/api";
 
 export async function upload<T>(file:Upload,signal:AbortSignal,receipt?:string):Promise<T>{
   const token=await getAccessToken();
-  const response=await fetch(api+"/imports/csv/"+(receipt?"confirm":"preview"),{
-    method:"POST",signal,credentials:browserCredentials(),redirect:"error",cache:"no-store",
+  const response=await browserFetch(api+"/imports/csv/"+(receipt?"confirm":"preview"),{
+    method:"POST",signal,redirect:"error",cache:"no-store",
     headers:{...bearerHeader(token),"Content-Type":"application/json"},
     body:JSON.stringify(receipt?{...file,receipt,confirm:true}:file)
   });

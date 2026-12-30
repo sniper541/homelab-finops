@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import AccountLink from "./AccountLink";
 import { useEffect, useRef, useState } from "react";
 import { Download, Fingerprint } from "lucide-react";
@@ -9,8 +9,8 @@ const api = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 export async function personalRequest(path: "/auth/me" | "/me/ledger.json", signal: AbortSignal) {
   const token = await getAccessToken();
-  const response = await fetch(api + path, {
-    signal, cache: "no-store", redirect: "error", credentials: browserCredentials(),
+  const response = await browserFetch(api + path, {
+    signal, cache: "no-store", redirect: "error",
     headers: { ...bearerHeader(token), Accept: "application/json" }
   });
   if (response.status === 413) throw new Error("Слишком большой объём данных. Файл не создан.");

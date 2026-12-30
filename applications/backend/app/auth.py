@@ -12,6 +12,7 @@ from app.database import get_connection
 from app.profile_limits import profile_requests
 from app.metrics import BOT_API_REQUESTS
 from app.bot_identity import require_polling_identity
+from app.miniapp_session import MINIAPP_CLIENT, MINIAPP_COOKIE, MINIAPP_HEADER, miniapp_enabled, miniapp_identity
 from app.native_sessions import login_enabled_for_browser, SESSION_COOKIE, require_web_origin, session_identity
 
 
@@ -84,6 +85,17 @@ def verify_browser_access(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
 ) -> dict[str, Any]:
+    if MINIAPP_HEADER in request.headers:
+        if request.headers.getlist(MINIAPP_HEADER) != ["1"] or not miniapp_enabled():
+            raise HTTPException(401, "Sign-in required", headers={"Cache-Control": "private, no-store"})
+        require_web_origin(request)
+        with get_connection() as conn:
+            identity = miniapp_identity(conn, request.cookies.get(MINIAPP_COOKIE))
+        if identity is None:
+            raise HTTPException(401, "Sign-in required", headers={"Cache-Control": "private, no-store"})
+        user_id, issued_at = identity
+        return {"azp": MINIAPP_CLIENT, "native_user_id": user_id, "auth_time": issued_at,
+                "amr": ["federated"], "acr": "0"}
     token = request.cookies.get(SESSION_COOKIE)
     if not login_enabled_for_browser() or "authorization" in request.headers or not token:
         claims = verify_access_token(credentials)
@@ -192,7 +204,7 @@ def get_current_user(
             row = cur.fetchone()
             if row is not None:
                 profile_requests.check(row[0])
-            if row is not None and token_payload.get("azp") == "finops-web":
+            if row is not None and token_payload.get("azp") in {"finops-web", MINIAPP_CLIENT}:
                 cur.execute("""UPDATE users SET last_activity_at=clock_timestamp()
                               WHERE id=%s AND is_active=TRUE
                                 AND (last_activity_at IS NULL OR

@@ -10,11 +10,12 @@ from app.auth import get_current_user, verify_browser_access
 from app.currencies import Currency
 from app.database import get_connection
 from app.ledger import Key, scoped
+from app.miniapp_session import MINIAPP_CLIENT
 
 
 def browser(response: Response, payload=Depends(verify_browser_access)):
     response.headers["Cache-Control"] = "private, no-store"
-    if payload.get("azp") != "finops-web":
+    if payload.get("azp") not in {"finops-web", MINIAPP_CLIENT}:
         raise HTTPException(403, "Web session required")
 
 

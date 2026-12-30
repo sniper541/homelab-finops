@@ -1,4 +1,4 @@
-import { bearerHeader, browserCredentials } from "./nativeAuth";
+import { bearerHeader, browserFetch } from "./nativeAuth";
 import type { Category, Transaction } from "./domain";
 import { AuthenticationError, getAccessToken } from "./auth";
 
@@ -15,8 +15,8 @@ type DashboardData = {
 };
 
 async function getJson<T>(path: string, token: string): Promise<T> {
-  const response = await fetch(`${apiBaseUrl}${path}`, {
-    credentials: browserCredentials(), cache:"no-store",redirect:"error",
+  const response = await browserFetch(`${apiBaseUrl}${path}`, {
+    cache:"no-store",redirect:"error",
     headers: {
       Accept: "application/json",
       ...bearerHeader(token)
