@@ -32,11 +32,12 @@ Alloy принимает только согласованные поля JSON �
 
 ```mermaid
 flowchart TD
-    Web["Web"] --> Native["Пароль и TOTP"]
+    Web["Web"] --> Native["Проверка почты и пароля"]
+    Native --> TOTP["Промежуточная Cookie и подтверждение TOTP"]
     Web --> OIDC["Telegram OIDC"]
     Mini["Mini App"] --> Init["Проверка Telegram initData"]
     Bot["Bot"] --> Kube["Pod-bound токен и TokenReview"]
-    Native --> Session["Нативная Web-сессия"]
+    TOTP --> Session["Нативная Web-сессия"]
     OIDC --> Session
     Init --> MiniSession["Отдельная Mini App-сессия"]
     Session --> Profile["Активный профиль"]
@@ -46,7 +47,7 @@ flowchart TD
     Session --> Owner["Роль Owner, привязка Telegram, PIN и свежая MFA"]
 ```
 
-Для пароля и Owner MFA на момент подготовки RC активны временные переключатели. Их снятие и проверка владельцем отслеживаются в [приёмке](RELEASE_READINESS.md). Нативные и Mini App-сессии используют разные Cookie. Telegram OIDC применяет серверный обмен и проверку подписи. Действующий бот получает отдельный подовый токен с audience `finops-bot-api`. Код привязки соединяет два подтверждения и сохраняет существующий профиль.
+Для входа по паролю API выдаёт промежуточную Cookie на три минуты. После проверки TOTP он создаёт Web-сессию на семь суток. Для «Сводки» время с момента входа с MFA ограничено пятью минутами. [Приёмка релиза](RELEASE_READINESS.md). Нативные и Mini App-сессии используют разные Cookie. Telegram OIDC применяет серверный обмен и проверку подписи. Действующий бот получает отдельный подовый токен с audience `finops-bot-api`. Код привязки соединяет два подтверждения и сохраняет существующий профиль.
 
 ## Данные
 
