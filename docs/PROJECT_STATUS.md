@@ -1,8 +1,6 @@
 # Текущее состояние Homelab FinOps
 
-## Текущий этап и следующий шаг
-
-Текущий этап — [27F · Общие данные и границы модулей](ROADMAP_DETAILS.md#stage-27f). Следующий шаг — сверить третьим интерфейсом данные, версии и повторы через сквозной тест Telegram, Web и Mini App. [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+## Текущий этап — [28 · Backup и Disaster Recovery](ROADMAP_DETAILS.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 ### Результаты поставок
 
