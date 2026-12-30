@@ -1,14 +1,16 @@
 """Bounded HTTP labels; no URLs, user IDs, query strings or payloads are exported."""
+import asyncio
 import json
 import os
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
 
 import psycopg
 from prometheus_client import REGISTRY, Counter, Gauge, Histogram, start_http_server
 from prometheus_client.core import GaugeMetricFamily
 
+from app.currencies import rate_cache
 from app.database import DatabaseUnavailable, close_pool, get_connection, open_pool
 
 POOL = Gauge("finops_db_pool", "Pool size, available connections and waiting requests", ["stat"])
@@ -102,18 +104,30 @@ REGISTRY.register(ProfileCollector())
 REGISTRY.register(ReminderHealthCollector())
 
 
+async def refresh_fx_for_metrics():
+    while True:
+        await asyncio.to_thread(rate_cache.get)
+        await asyncio.sleep(300)
+
+
 @asynccontextmanager
 async def metrics_lifespan(app):
     # One uvicorn process per pod. A multi-worker deployment needs multiprocess collectors.
-    server = thread = None
+    server = thread = fx_refresh = None
     if os.getenv("METRICS_PORT"):
         server, thread = start_http_server(int(os.environ["METRICS_PORT"]), addr="0.0.0.0")
     try:
         pool = open_pool()
         for stat in ("pool_size", "pool_available", "requests_waiting", "pool_max"):
             POOL.labels(stat).set_function(lambda key=stat: pool.get_stats().get(key, 0))
+        if server:
+            fx_refresh = asyncio.create_task(refresh_fx_for_metrics())
         yield
     finally:
+        if fx_refresh is not None:
+            fx_refresh.cancel()
+            with suppress(asyncio.CancelledError):
+                await fx_refresh
         close_pool()
         if server:
             server.shutdown()
