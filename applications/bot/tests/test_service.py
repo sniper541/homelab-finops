@@ -5,6 +5,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / 'app'))
 import main
 import service_auth
@@ -17,8 +19,7 @@ class BotIdentityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await main.ensure_user(update,context),123456)
 
     async def test_service_headers_and_endpoint(self):
-        response=MagicMock()
-        response.json.return_value=[]
+        response = httpx.Response(200, json=[], request=httpx.Request("GET", "https://example.invalid"))
         client=AsyncMock()
         client.__aenter__.return_value=client
         client.request.return_value=response

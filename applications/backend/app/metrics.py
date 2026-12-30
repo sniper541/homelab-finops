@@ -1,6 +1,5 @@
 """Bounded HTTP labels; no URLs, user IDs, query strings or payloads are exported."""
 import json
-import logging
 import os
 import time
 from contextlib import asynccontextmanager
@@ -25,8 +24,6 @@ for reason in ("busy", "hourly", "timeout"):
 REQUESTS = Counter("finops_http_requests_total", "Completed API requests", ["method", "route", "status"])
 DURATION = Histogram("finops_http_request_duration_seconds", "API response duration", ["method", "route"],
                      buckets=(.01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))
-HTTP_LOG = logging.getLogger("uvicorn.error").getChild("finops.http")
-
 INFLIGHT = Gauge("finops_http_requests_in_flight", "Currently executing API requests")
 
 
@@ -52,7 +49,39 @@ class BackupCheckCollector:
             yield success
 
 
+class ProfileCollector:
+    def describe(self):
+        yield GaugeMetricFamily("finops_profiles_registered", "Registered FinOps profiles")
+        yield GaugeMetricFamily("finops_profiles_registered_last_day", "Profiles registered in the last 24 hours")
+        yield GaugeMetricFamily("finops_profiles_with_active_session", "Distinct profiles with a valid Web or Mini App session")
+
+    def collect(self):
+        try:
+            with get_connection() as conn:
+                registrations, recent = conn.execute("""
+                    SELECT count(*), count(*) FILTER (WHERE created_at >= now() - interval '24 hours')
+                    FROM public.users
+                """).fetchone()
+                active, = conn.execute("""
+                    SELECT count(*) FROM (
+                        SELECT s.user_id FROM public.native_auth_sessions s
+                        JOIN public.users u ON u.id = s.user_id AND u.is_active
+                        WHERE s.revoked_at IS NULL AND s.expires_at > now()
+                        UNION
+                        SELECT s.user_id FROM public.miniapp_sessions s
+                        JOIN public.users u ON u.id = s.user_id AND u.is_active AND u.telegram_id = s.telegram_id
+                        WHERE s.revoked_at IS NULL AND s.expires_at > now()
+                    ) sessions
+                """).fetchone()
+        except (DatabaseUnavailable, psycopg.Error):
+            return
+        for metric, value in zip(self.describe(), (registrations, recent, active)):
+            metric.add_metric([], value)
+            yield metric
+
+
 REGISTRY.register(BackupCheckCollector())
+REGISTRY.register(ProfileCollector())
 
 
 @asynccontextmanager
@@ -103,11 +132,11 @@ class HTTPMetrics:
             elapsed = time.perf_counter() - started
             DURATION.labels(method, route).observe(elapsed)
             INFLIGHT.dec()
-            HTTP_LOG.log(logging.ERROR if status >= 500 else logging.INFO, json.dumps({
+            print(json.dumps({
                 "event": "http_request",
                 "request_id": request_id,
                 "method": method,
                 "route": route,
                 "status": status,
                 "duration_ms": round(elapsed * 1000, 2),
-            }))
+            }), flush=True)

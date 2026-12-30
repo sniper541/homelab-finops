@@ -63,7 +63,12 @@ spec:
               readOnly: true
             - name: health
               mountPath: /run/finops
+          ports:
+            - name: metrics
+              containerPort: 9101
           env:
+            - name: METRICS_PORT
+              value: "9101"
             - name: FINOPS_MINIAPP
               value: "enabled"
             - name: FINOPS_BOT_KUBERNETES_AUTH

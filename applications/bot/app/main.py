@@ -7,6 +7,7 @@ import re
 from decimal import Decimal
 
 import httpx
+from observability import FAILURES, REMINDERS, REMINDER_DURATION, event, serve_metrics
 from service_auth import authorization
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, MaybeInaccessibleMessage, Message, Update, WebAppInfo
 from telegram.error import BadRequest, TelegramError
@@ -125,6 +126,10 @@ async def api_request(method: str, path: str, *, telegram_id: int | None = None,
             headers=headers,
             **kwargs,
         )
+        if response.is_error:
+            request_id = response.headers.get("x-request-id", "")
+            if re.fullmatch(r"[a-f0-9]{12}4[a-f0-9]{3}[89ab][a-f0-9]{15}", request_id):
+                event("finops_api_rejected", request_id=request_id, status=response.status_code)
         response.raise_for_status()
         return None if response.status_code == 204 else response.json()
 
@@ -677,19 +682,26 @@ async def confirm_subscription(update, context):
 async def deliver_subscription_reminders(bot):
     # The API commits each claim before returning it. Missing acknowledgements
     # are ambiguous and leave the claim in place across restarts.
-    for claim in await api_request("POST", "/plans/reminders/claim"):
+    claims = await api_request("POST", "/plans/reminders/claim")
+    claimed_at = time.monotonic()
+    for claim in claims:
         try:
             await bot.send_message(
                 chat_id=claim["telegram_id"], text="Подписка FinOps · проверьте дату платежа в /reminders.",
                 protect_content=True,
             )
-        except TelegramError as exc:
-            print("Subscription reminder send", type(exc).__name__, flush=True)
+        except TelegramError:
+            REMINDERS.labels("send_failed").inc()
+            event("reminder_send_failed")
             continue
         try:
             await api_request("POST", f"/plans/reminders/{claim['claim_id']}/sent")
-        except (httpx.HTTPError, RuntimeError) as exc:
-            print("Subscription reminder receipt", type(exc).__name__, flush=True)
+        except (httpx.HTTPError, RuntimeError):
+            REMINDERS.labels("receipt_failed").inc()
+            event("reminder_receipt_failed")
+        else:
+            REMINDERS.labels("sent").inc()
+            REMINDER_DURATION.observe(time.monotonic() - claimed_at)
 
 
 async def reminder_loop(bot, ready):
@@ -697,8 +709,9 @@ async def reminder_loop(bot, ready):
     while True:
         try:
             await deliver_subscription_reminders(bot)
-        except (httpx.HTTPError, RuntimeError, ValueError, KeyError) as exc:
-            print("Subscription reminder claim", type(exc).__name__, flush=True)
+        except (httpx.HTTPError, RuntimeError, ValueError, KeyError):
+            REMINDERS.labels("claim_failed").inc()
+            event("reminder_claim_failed")
         await asyncio.sleep(60)
 
 
@@ -910,7 +923,8 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def safe_error(update, context):
-    print("Handler failure", type(context.error).__name__, flush=True)
+    FAILURES.labels("handler").inc()
+    event("handler_failed")
 
 
 def build(worker):
@@ -1039,7 +1053,8 @@ def build(worker):
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     try:
-        asyncio.run(serve(build, reminder_loop))
-    except Exception as exc:
-        print("Startup failed", type(exc).__name__, flush=True)
+        with serve_metrics(os.getenv("METRICS_PORT")):
+            asyncio.run(serve(build, reminder_loop))
+    except Exception:
+        event("startup_failed")
         raise SystemExit(1) from None

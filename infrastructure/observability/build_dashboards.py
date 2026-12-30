@@ -157,6 +157,19 @@ def main():
         chart('Обновление курсов валют', 'ops', ('sum by(result) (rate(finops_fx_refresh_total[$__rate_interval]))', '{{result}}')),
         chart('Возраст проверки резервной копии', 's', ('time() - max(finops_backup_checked_timestamp_seconds)', 'Последняя проверка')),
         stat('Резервная копия · восстановление', 'min(finops_backup_restored)', health=True),
+        stat('Зарегистрированные профили', 'max(finops_profiles_registered)'),
+        stat('Регистрации · 24 часа', 'max(finops_profiles_registered_last_day)'),
+        stat('Профили с действующей сессией', 'max(finops_profiles_with_active_session)',
+             description='Уникальные профили с действующей сессией Web или Mini App.'),
+        chart('Telegram · входящие обновления', 'ops',
+              ('sum(rate(finops_bot_updates_total[$__rate_interval]))', 'Обновления'),
+              ('sum(rate(finops_bot_rate_limited_total[$__rate_interval]))', 'Ограничены')),
+        chart('Telegram · ошибки воркера', 'ops',
+              ('sum by(stage) (rate(finops_bot_processing_failures_total[$__rate_interval]))', '{{stage}}')),
+        chart('Напоминания · исходы доставки', 'ops',
+              ('sum by(result) (rate(finops_bot_reminder_total[$__rate_interval]))', '{{result}}')),
+        chart('Напоминания · задержка после выдачи · p95', 's',
+              ('histogram_quantile(0.95, sum by(le) (rate(finops_bot_reminder_delivery_duration_seconds_bucket[$__rate_interval])))', 'p95')),
     ])
     edge='traefik_service_requests_total{service=~"$service"}'
     dashboard('edge-web', '04 Веб-трафик и HTTPS', 'Весь внешний трафик проходит через Traefik. Выберите сервис, чтобы проверить его нагрузку, ошибки и время ответа.', [

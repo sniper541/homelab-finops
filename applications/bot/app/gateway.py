@@ -9,6 +9,7 @@ import signal
 from pathlib import Path
 
 import httpx
+from observability import FAILURES, UPDATES, event
 from telegram.error import Conflict, Forbidden, InvalidToken, NetworkError, RetryAfter, TimedOut
 from telegram.request import BaseRequest
 
@@ -151,15 +152,16 @@ async def poll(app, stop, ready=None):
                     break
                 if offset is not None and update.update_id < offset:
                     continue
+                UPDATES.inc()
                 await app.process_update(update)
-                print("Update dispatched" if not update.callback_query else "Callback dispatched", flush=True)
                 offset = update.update_id + 1
                 HEARTBEAT.touch()
         except Exception as exc:
             failures += 1
             HEARTBEAT.unlink(missing_ok=True)
             delay = delay_for(exc, failures)
-            print("Polling paused", type(exc).__name__, int(delay), flush=True)
+            FAILURES.labels("poll").inc()
+            event("poll_paused", retry_seconds=int(delay))
             try:
                 await asyncio.wait_for(stop.wait(), delay)
             except asyncio.TimeoutError:

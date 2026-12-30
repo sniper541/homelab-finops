@@ -2,6 +2,7 @@
 from collections import OrderedDict
 from time import monotonic
 
+from observability import RATE_LIMITED
 from telegram.error import TelegramError
 from telegram.ext import ApplicationHandlerStop
 
@@ -36,6 +37,7 @@ class FloodGuard:
         allowed,notify = self.check(update.effective_user.id,cancel,monotonic())
         if allowed:
             return
+        RATE_LIMITED.inc()
         if notify:
             warning = "Слишком часто. Действие пропущено. Подождите несколько секунд и повторите."
             try:

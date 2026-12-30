@@ -19,8 +19,7 @@ def unavailable_backup_database(monkeypatch):
     monkeypatch.setattr(metrics, "get_connection", unavailable)
 
 
-def test_route_labels_and_inflight_cleanup(caplog):
-    caplog.set_level("INFO", logger="uvicorn.error.finops.http")
+def test_route_labels_and_inflight_cleanup(capsys):
     async def app(scope, receive, send):
         assert REGISTRY.get_sample_value('finops_http_requests_in_flight') == 1
         scope['route'] = SimpleNamespace(path='/transactions/{id}')
@@ -41,7 +40,7 @@ def test_route_labels_and_inflight_cleanup(caplog):
     assert messages[0]['status'] == 404
     request_id = dict(messages[0]["headers"])[b"x-request-id"].decode()
     assert UUID(request_id).version == 4
-    record = json.loads(caplog.records[-1].getMessage())
+    record = json.loads(capsys.readouterr().out)
     assert record["request_id"] == request_id
     assert record["route"] == "/transactions/{id}"
     assert record["status"] == 404
