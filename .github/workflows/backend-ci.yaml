@@ -124,7 +124,7 @@ jobs:
       - name: Update image version in Kubernetes manifest
         run: |
           sed -i \
-            "s#image: ghcr.io/sniper541/finops-api:.*#image: ghcr.io/sniper541/finops-api:${GITHUB_SHA}#" \
+            "s#image: ghcr\.io:443/sniper541/finops-api:.*#image: ghcr.io:443/sniper541/finops-api:${GITHUB_SHA}#" \
             applications/backend/deployment.yaml
 
       - name: Commit new image version

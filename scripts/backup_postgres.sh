@@ -98,7 +98,7 @@ SQL
     if [[ "$#" == 3 && "$3" == with-api ]]; then
       phase=api
       api_image=$(production get deployment finops-api -o 'jsonpath={.spec.template.spec.containers[0].image}')
-      [[ "$api_image" =~ ^ghcr\.io/sniper541/finops-api:[a-f0-9]{40}$ ]]
+      [[ "$api_image" =~ ^ghcr\.io(:443)?/sniper541/finops-api:[a-f0-9]{40}$ ]]
       sql finops >/dev/null <<'SQL'
 CREATE ROLE finops_dr_probe LOGIN;
 GRANT finops_runtime TO finops_dr_probe;
