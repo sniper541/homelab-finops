@@ -2,7 +2,7 @@
 
 ## Текущий этап и следующий шаг
 
-В работе [27D · Telegram](ROADMAP_DETAILS.md#stage-27d). Ближайшая поставка — компактное меню личного чата с итогами, навигация и быстрые действия. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c). Результаты вывода Kafka, Vault и Keycloak собраны в [архиве](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
+[27D · Telegram](ROADMAP_DETAILS.md#stage-27d) развёрнут в production. Образ бота `c66910c`, GitOps `7da64c2`, готова одна реплика. Компактное меню, быстрый ввод и восстановление черновика прошли [автоматическую проверку](TESTING.md#telegram-27d). Открыта ручная приёмка в личном чате владельца. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c). Результаты вывода Kafka, Vault и Keycloak собраны в [архиве](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
 
 ### Результаты поставок
 
