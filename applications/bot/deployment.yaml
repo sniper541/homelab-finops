@@ -64,6 +64,8 @@ spec:
             - name: health
               mountPath: /run/finops
           env:
+            - name: FINOPS_MINIAPP
+              value: "enabled"
             - name: FINOPS_BOT_KUBERNETES_AUTH
               value: "enabled"
             - name: TELEGRAM_PROXY_SECRET
