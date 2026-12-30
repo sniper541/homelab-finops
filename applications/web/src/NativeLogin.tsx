@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowUpRight, ChartNoAxesCombined, Eye, EyeOff, Send, Wallet } from "lucide-react";
 
-import { EntryGlassButton, EntryGlassCard } from "./EntryGlass";
+import { EntryGlassButton, EntryGlassCard, useEntryGlass } from "./EntryGlass";
 import { nativeAuthUrl, nativeRequest } from "./nativeAuth";
 
 export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) {
+  const { effects, allowed, enabled, unavailable, toggle } = useEntryGlass();
   const [pending, setPending] = useState(true);
   const [available, setAvailable] = useState(false);
   const [codeRequired, setCodeRequired] = useState(true);
@@ -92,7 +93,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       <section className="welcome-story" aria-labelledby="welcome-title">
         <h1 id="welcome-title">Ваши финансы.<br /><span>В ясной картине.</span></h1>
         <p>Записывайте доходы и расходы, следите за остатками на счетах и смотрите, на что уходят деньги.</p>
-        <EntryGlassCard><div className="welcome-ledger" aria-label="Возможности FinOps">
+        <EntryGlassCard effects={effects}><div className="welcome-ledger" aria-label="Возможности FinOps">
           <div><Wallet aria-hidden="true" /><span>Баланс</span><span>Остатки на счетах</span></div>
           <div><ChartNoAxesCombined aria-hidden="true" /><span>Аналитика</span><span>Доходы и расходы</span></div>
           <div><ArrowUpRight aria-hidden="true" /><span>История</span><span>Все операции</span></div>
@@ -122,7 +123,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
               Шестизначный код из приложения
               <input id="native-code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
             </label>}
-            <EntryGlassButton className="welcome-sign-in" type="submit" disabled={pending}>{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></EntryGlassButton>
+            <EntryGlassButton effects={effects} className="welcome-sign-in" type="submit" disabled={pending}>{pending ? "Входим…" : "Войти"}<ArrowUpRight aria-hidden="true" /></EntryGlassButton>
           </fieldset>
         </form>}
         {available && <>
@@ -145,6 +146,12 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
         </>}
       </section>
     </div>
-    <footer className="welcome-bottom"><span>FinOps · Личный кабинет</span></footer>
+    <footer className="welcome-bottom">
+      <span>FinOps · Личный кабинет</span>
+      {allowed && <label className="glass-effects-setting">
+        <input type="checkbox" checked={enabled && !unavailable} disabled={unavailable} onChange={toggle} /> Преломление стекла
+      </label>}
+      {unavailable && <span role="status">Преломление недоступно</span>}
+    </footer>
   </main>;
 }

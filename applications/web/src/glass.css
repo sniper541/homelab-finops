@@ -1,8 +1,3 @@
-@layer theme, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "./components/liquid-glass";
-
 .entry-glass-card {
   position: relative;
   isolation: isolate;
@@ -23,5 +18,64 @@
 @media (max-width: 760px) {
   .entry-glass-card {
     display: none;
+  }
+}
+
+:root {
+  --glass-surface: #142333;
+  --glass-edge: #57748a;
+  --glass-rim: #b7dfff26;
+  --glass-focus: var(--terracotta);
+  --glass-sheen: linear-gradient(145deg, #a5d9ff14, transparent 62%);
+  --glass-radius: 12px;
+}
+
+.entry-glass-card {
+  background: var(--glass-sheen), var(--glass-surface);
+}
+
+.glass-effects-setting {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 8px;
+  cursor: pointer;
+}
+
+:where(.welcome-page, .content, .ledger) input[type="checkbox"] {
+  accent-color: var(--glass-focus);
+}
+
+:where(.content, .ledger) :is(select, details > summary) {
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-radius);
+  background: var(--glass-sheen), var(--glass-surface);
+  color: var(--text);
+  min-height: 44px;
+  padding: 8px 12px;
+}
+
+:where(.content, .ledger) details > summary {
+  cursor: pointer;
+}
+
+:where(.welcome-page, .content, .ledger) :is(input[type="checkbox"], select, summary):focus-visible {
+  outline: 2px solid var(--glass-focus);
+  outline-offset: 3px;
+}
+
+.ledger dialog {
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px var(--glass-rim), 0 18px 45px #0006;
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root {
+    --glass-sheen: none;
+    --glass-rim: transparent;
+  }
+
+  .ledger dialog {
+    box-shadow: none;
   }
 }
