@@ -80,8 +80,9 @@ jobs:
       - name: Update Kubernetes image
         run: |
           sed -i \
-            "s|image: ghcr.io/sniper541/homelab-finops/finops-web:.*|image: ghcr.io/sniper541/homelab-finops/finops-web:${GITHUB_SHA}|" \
+            "s|image: ghcr\.io:443/sniper541/homelab-finops/finops-web:.*|image: ghcr.io:443/sniper541/homelab-finops/finops-web:${GITHUB_SHA}|" \
             applications/web/deployment.yaml
+          grep -Fq "image: ghcr.io:443/sniper541/homelab-finops/finops-web:${GITHUB_SHA}" applications/web/deployment.yaml
 
       - name: Commit updated image tag
         run: |
