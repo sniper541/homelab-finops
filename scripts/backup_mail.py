@@ -16,7 +16,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 KUBECONFIG = Path.home() / ".kube/config"
 KUBECTL = ["kubectl", "--kubeconfig", str(KUBECONFIG), "-n", "finops-mail"]
 POD = "finops-mail-0"
-MAX_STORE_KIB = 48 * 1024
+MAX_STORE_KIB = 384 * 1024
 OPENER = build_opener(ProxyHandler({}))
 
 
