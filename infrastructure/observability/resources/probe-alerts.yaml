@@ -1,0 +1,35 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: finops-website-probes
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: finops.website.probes
+      rules:
+        - alert: HomelabSiteProbeFailed
+          expr: probe_success{probe_group="homelab-web"} == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Сбой проверки {{ $labels.instance }}'
+            description: Проверьте HTTP-статус, TLS, DNS и доступность маршрута от Linux VM.
+        - alert: HomelabSiteProbesUnavailable
+          expr: (up{probe_group="homelab-web"} == 0) or absent(up{probe_group="homelab-web"})
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Prometheus не получает данные HTTPS-проверок
+            description: Проверьте Pod finops-blackbox, его Service и объекты Probe.
+        - alert: HomelabSiteTLSExpiring
+          expr: (probe_ssl_earliest_cert_expiry{probe_group="homelab-web"} - time()) < 14 * 86400
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Скоро истекает TLS-сертификат {{ $labels.instance }}'
+            description: До ближайшей даты истечения в цепочке сертификатов осталось менее 14 дней.

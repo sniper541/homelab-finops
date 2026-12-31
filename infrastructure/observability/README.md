@@ -73,6 +73,14 @@ PostgreSQL, workload scrape and memory-pressure rules. API latency and
 error alerts require meaningful request volume. Notification delivery is not
 configured; Alertmanager can receive a real notification route in a later stage.
 
+### Проверки сайтов и TLS
+
+Prometheus проверяет десять публичных HTTPS-маршрутов каждую минуту с Linux VM. Список целей находится в манифестах Probe. Проверка проверяет доверие к цепочке сертификатов и ожидаемый статус первого ответа. Для закрытой страницы TeamCity ожидается 401. Два сервиса проверяются по своим ответам о состоянии: FinOps API и Grafana. Для замера доступности из независимой сети нужен отдельный внешний наблюдатель.
+
+Дашборд «Веб-трафик и HTTPS» показывает результаты по адресу, HTTP-статусы, задержку и остаток срока цепочки сертификатов. Алерты видны в Grafana и Alertmanager после пяти минут сбоя проверки и за 14 дней до истечения сертификата. Правила добавлены с уровнем warning.
+
+В дашборде Kubernetes сравнивайте готовые и запрошенные реплики Deployment и StatefulSet. Таблица ошибок показывает причины сбоя запуска и OOM с недавним перезапуском. В журнале FinOps видны только разрешённые диагностические события API и бота. Для PostgreSQL дополнительно отслеживаются очередь пула API и процент занятых подключений. Число профилей, новых регистраций и действующих сессий доступно в приложении FinOps на дашборде Grafana в агрегированном виде.
+
 ## Operations
 
 Use `kubectl --kubeconfig=/home/sniper541/.kube/config` on the server.
