@@ -458,3 +458,57 @@ async def test_owner_only_totp_preserves_binding_and_regular_password_limits(
     # Role promotion or loss of the binding ends the password-only session.
     binding.unlink()
     assert (await client.get(f"{_ROOT}/session")).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_bot_password_recovery(client, login_data, users, issue_token, monkeypatch):
+    from app import auth
+    from app.native_sessions import issue_session
+    from datetime import timedelta
+
+    monkeypatch.setenv("FINOPS_TELEGRAM_RECOVERY", "enabled")
+    user_id, _ = login_data
+    telegram_id = users[0]["telegram_id"]
+    bot_token = issue_token(
+        azp=auth.BOT_CLIENT_ID,
+        resource_access={auth.KEYCLOAK_AUDIENCE: {"roles": ["telegram-bot"]}},
+    )
+    bot_headers = {"Authorization": f"Bearer {bot_token}", "X-Telegram-User-ID": str(telegram_id)}
+    bot_path = "/bot/password-recovery"
+    web_path = f"{_ROOT}/password-recovery"
+    assert (await client.post(bot_path, headers={"X-Telegram-User-ID": str(telegram_id)})).status_code == 401
+    unknown = await client.post(bot_path, headers={**bot_headers, "X-Telegram-User-ID": str(users[1]["telegram_id"])})
+    assert unknown.json() == {"token": None}
+
+    issued = await client.post(bot_path, headers=bot_headers)
+    assert issued.status_code == 200 and "no-store" in issued.headers["cache-control"]
+    body = {"token": issued.json()["token"], "password": "a new strong FinOps password"}
+    assert (await client.post(web_path, json=body)).status_code == 403
+    with monkeypatch.context() as expired:
+        expired.setattr(native_login, "_RECOVERY_TTL", -1)
+        assert (await client.post(web_path, headers=_ORIGIN, json=body)).status_code == 409
+
+    with get_connection() as conn:
+        old_session = issue_session(conn, user_id, timedelta(hours=1))
+        assert old_session
+        factor = conn.execute("SELECT encrypted_secret, last_counter FROM native_auth_totp WHERE user_id = %s",
+                              (user_id,)).fetchone()
+        conn.execute("UPDATE users SET telegram_id = %s WHERE id = %s", (telegram_id + 1, user_id))
+    assert (await client.post(web_path, headers=_ORIGIN, json=body)).status_code == 409
+    with get_connection() as conn:
+        conn.execute("UPDATE users SET telegram_id = %s WHERE id = %s", (telegram_id, user_id))
+
+    result = await client.post(web_path, headers=_ORIGIN, json=body)
+    assert result.status_code == 204
+    assert (await client.post(web_path, headers=_ORIGIN, json=body)).status_code == 409
+    assert (await client.get(f"{_ROOT}/session", headers={"Cookie": f"{native_login.SESSION_COOKIE}={old_session}"})).status_code == 401
+    with get_connection() as conn:
+        current_factor = conn.execute(
+            "SELECT encrypted_secret, last_counter FROM native_auth_totp WHERE user_id = %s", (user_id,)
+        ).fetchone()
+        assert current_factor == factor
+        current_password = conn.execute(
+            "SELECT password_hash FROM native_auth_credentials WHERE user_id = %s", (user_id,)
+        ).fetchone()[0]
+        assert native_login.verify_password(body["password"], current_password)
+        assert not native_login.verify_password(_PASSWORD, current_password)

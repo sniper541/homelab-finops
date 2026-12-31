@@ -2,6 +2,7 @@
 from datetime import timedelta
 from functools import lru_cache
 from hashlib import sha256
+import os
 from secrets import token_urlsafe
 from time import time
 from uuid import uuid4
@@ -11,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.auth import bot_telegram_id
 from app.database import get_connection
 from app.link import PrivateRoute
 from app.native_enrollment import NO_STORE
@@ -29,6 +31,7 @@ _OTP_COOKIE = "__Host-finops-otp"
 _REMEMBER_COOKIE = "__Host-finops-remember"
 _REMEMBER_TTL = int(_MFA_LIFETIME.total_seconds())
 _OTP_TTL = 180
+_RECOVERY_TTL = 600
 _COOKIE_OPTIONS = {"secure": True, "httponly": True, "samesite": "strict"}
 
 
@@ -38,6 +41,26 @@ def login_enabled():
 
 
 router = APIRouter(prefix="/auth/native", dependencies=[Depends(login_enabled)], route_class=PrivateRoute)
+
+
+def recovery_enabled() -> bool:
+    return os.getenv("FINOPS_TELEGRAM_RECOVERY") == "enabled"
+
+
+def require_recovery():
+    if not recovery_enabled():
+        raise HTTPException(404, "Not found", headers=NO_STORE)
+
+
+recovery_bot_router = APIRouter(
+    prefix="/bot", dependencies=[Depends(login_enabled), Depends(require_recovery)], route_class=PrivateRoute,
+)
+
+
+class RecoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = Field(min_length=1, max_length=512, pattern=r"^[A-Za-z0-9_=-]+$", repr=False)
+    password: str = Field(min_length=15, max_length=1024, repr=False)
 
 
 class PasswordRequest(BaseModel):
@@ -272,12 +295,104 @@ def confirm_login(body: BrowserConfirmation, request: Request):
     return response
 
 
+@recovery_bot_router.post("/password-recovery")
+def issue_recovery(response: Response, telegram_id: int = Depends(bot_telegram_id)):
+    response.headers.update(NO_STORE)
+    with get_connection() as conn:
+        account = conn.execute(
+            """
+            SELECT u.id, c.password_hash
+            FROM public.users AS u JOIN public.native_auth_credentials AS c ON c.user_id = u.id
+            WHERE u.telegram_id = %s AND u.is_active AND c.email_verified_at IS NOT NULL
+            """,
+            (telegram_id,),
+        ).fetchone()
+    if account is None:
+        return {"token": None}
+    user_id, password_hash = account
+    version = sha256(password_hash.encode()).hexdigest()
+    proof = f"recovery:{user_id}:{telegram_id}:{version}".encode("ascii")
+    return {"token": totp_keys().encrypt(proof).decode("ascii")}
+
+
+@router.post(
+    "/password-recovery", status_code=204,
+    dependencies=[Depends(require_web_origin), Depends(require_recovery)],
+)
+def finish_recovery(body: RecoveryRequest):
+    expired = HTTPException(409, "Request a new recovery link", headers=NO_STORE)
+    try:
+        proof = totp_keys().decrypt(body.token.encode("ascii"), ttl=_RECOVERY_TTL).decode("ascii")
+        purpose, user, telegram, version = proof.split(":")
+        user_id, telegram_id = int(user), int(telegram)
+    except (InvalidToken, ValueError):
+        raise expired from None
+    if purpose != "recovery":
+        raise expired
+    try:
+        valid_password = len(body.password.encode("utf-8")) <= 1024
+    except UnicodeEncodeError:
+        valid_password = False
+    if not valid_password:
+        raise HTTPException(422, "Invalid password", headers=NO_STORE)
+    if not PASSWORD_SLOT.acquire(blocking=False):
+        raise HTTPException(429, "Try again", headers={**NO_STORE, "Retry-After": "1"})
+    try:
+        with get_connection() as conn:
+            account = conn.execute(
+                """
+                SELECT password_hash FROM public.native_auth_credentials
+                WHERE user_id = %s AND email_verified_at IS NOT NULL FOR UPDATE
+                """,
+                (user_id,),
+            ).fetchone()
+            # Changing the credential invalidates all links issued for the old hash.
+            if account is None or sha256(account[0].encode()).hexdigest() != version:
+                raise expired
+            linked = conn.execute(
+                "SELECT id FROM public.users WHERE id = %s AND telegram_id = %s AND is_active FOR UPDATE",
+                (user_id, telegram_id),
+            ).fetchone()
+            if linked is None:
+                raise expired
+            conn.execute(
+                """
+                UPDATE public.native_auth_credentials
+                SET password_hash = %s, password_attempts = 0, password_window_until = '-infinity'
+                WHERE user_id = %s
+                """,
+                (hash_password(body.password), user_id),
+            )
+            conn.execute(
+                """
+                UPDATE public.native_auth_sessions SET revoked_at = statement_timestamp()
+                WHERE (user_id = %s OR telegram_user_id = %s) AND revoked_at IS NULL
+                """,
+                (user_id, user_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO public.audit_events (actor_id, action, request_id, result)
+                VALUES (%s, 'auth.native.password_recovery', %s, 'allowed')
+                """,
+                (user_id, uuid4()),
+            )
+    finally:
+        PASSWORD_SLOT.release()
+    response = Response(status_code=204, headers=NO_STORE)
+    for cookie in (SESSION_COOKIE, _OTP_COOKIE, _REMEMBER_COOKIE):
+        response.delete_cookie(cookie, **_COOKIE_OPTIONS)
+    return response
+
+
 @router.get("/policy")
 def login_policy(response: Response):
     response.headers.update(NO_STORE)
     policy = {"code_required": not password_only_enabled()}
     if telegram_login_enabled():
         policy["telegram_enabled"] = True
+    if recovery_enabled():
+        policy["telegram_recovery_enabled"] = True
     return policy
 
 

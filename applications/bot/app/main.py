@@ -189,7 +189,24 @@ async def link_account(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await msg.reply_text(text, protect_content=True, disable_web_page_preview=True)
 
 
+async def recover_password(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await private_chat_only(update, context)
+    try:
+        result = await api_request("POST", "/password-recovery", telegram_id=update.effective_user.id)
+    except httpx.HTTPError:
+        await show_screen(update, "Восстановление пароля временно недоступно. Попробуйте позже.")
+        return
+    if not result["token"]:
+        await show_screen(update, "Для этого Telegram недоступен сброс пароля FinOps. Если профиль создавался через Telegram, выберите «Войти через Telegram» на сайте.")
+        return
+    button = InlineKeyboardButton("Задать новый пароль", url=f"{WEB_URL}/#recover={result['token']}")
+    await show_screen(update, "Ссылка для сброса пароля действует 10 минут.", InlineKeyboardMarkup([[button]]))
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if getattr(context, "args", None) == ["recovery"]:
+        await recover_password(update, context)
+        return
     if getattr(context, "args", None) == ["connect"]:
         await update.message.reply_text(
             "Новый профиль не создан. Откройте раздел привязки в своём кабинете FinOps "
@@ -894,7 +911,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await show_screen(update,
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
         "/reminders — платежи и лимиты\n/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
-        "/link — связать профиль бота с сайтом\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
+        "/link — связать профиль бота с сайтом\n/recovery — сбросить пароль\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         more_menu(),
     )
 
@@ -1016,6 +1033,7 @@ def build(worker):
 
     application.add_handler(CommandHandler(["link", "linkaccept", "linkconfirm", "linkcancel"], link_account))
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("recovery", recover_password))
     application.add_handler(CommandHandler("menu", menu))
     application.add_handler(CallbackQueryHandler(menu, pattern="^nav:home$"))
     application.add_handler(CallbackQueryHandler(more, pattern="^nav:more$"))
