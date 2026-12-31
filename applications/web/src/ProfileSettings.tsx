@@ -27,6 +27,7 @@ export async function personalApi<T>(path:Path, signal:AbortSignal, body?:object
 
 export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
   const [pref,setPref]=useState<Preferences>();
+  const [savedPref,setSavedPref]=useState<Preferences>();
   const [review,setReview]=useState<Review>();
   const [busy,setBusy]=useState(false);
   const [confirm,setConfirm]=useState(false);
@@ -34,7 +35,13 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
   const [notice,setNotice]=useState("");
   const controller=useRef<AbortController|null>(null);
   const key=useRef("");
-  useEffect(()=>()=>controller.current?.abort(),[]);
+  useEffect(()=>{
+    void run("load");
+    return ()=>{
+      controller.current?.abort();
+      controller.current=null;
+    };
+  },[]);
   async function run(action:"load"|"save"|"request"|"cancel") {
     if(controller.current)return;
     const c=new AbortController();
@@ -42,12 +49,18 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
     setBusy(true);setError("");setNotice("");
     try {
       if(action==="load") {
-        const [p,r]=await Promise.all([personalApi<Preferences>("preferences",c.signal),
-          personalApi<Review>("deletion-request",c.signal)]);
-        if(!c.signal.aborted){setPref(p);setReview(r);setConfirm(false);key.current="";}
+        const [profile,deletion]=await Promise.allSettled([
+          personalApi<Preferences>("preferences",c.signal),
+          personalApi<Review>("deletion-request",c.signal),
+        ]);
+        if(c.signal.aborted)return;
+        if(profile.status==="fulfilled"){setPref(profile.value);setSavedPref(profile.value);}
+        if(deletion.status==="fulfilled"){setReview(deletion.value);setConfirm(false);key.current="";}
+        if(profile.status==="rejected")throw profile.reason;
+        if(deletion.status==="rejected")throw deletion.reason;
       } else if(action==="save" && pref) {
         const saved=await personalApi<Preferences>("preferences",c.signal,pref);
-        if(!c.signal.aborted){setPref(saved);setNotice("Профиль сохранён.");onRefresh();}
+        if(!c.signal.aborted){setPref(saved);setSavedPref(saved);setNotice("Профиль сохранён.");onRefresh();}
       } else if(review && confirm) {
         const next=review.pending
           ? await personalApi<Review>("deletion-request/cancel",c.signal,{request_id:review.request_id})
@@ -60,35 +73,43 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
     } catch(e) {
       if(!c.signal.aborted)setError(e instanceof Error && !(e instanceof TypeError || e instanceof SyntaxError)
         ? e.message:"Проверьте соединение и обновите настройки.");
-    } finally {controller.current=null;setBusy(false);}
+    } finally {if(controller.current===c){controller.current=null;setBusy(false);}}
   }
+  const changed=JSON.stringify(pref)!==JSON.stringify(savedPref);
   return <section className="personal-data" aria-label="Настройки FinOps">
     <article>
-      <h2>{pref?.display_name || "Профиль FinOps"}</h2>
-      <p>Часовой пояс определяет границы календарных отчётов на сайте и в боте. Ввод операций остаётся по времени устройства.</p>
+      <h2>Личные настройки</h2>
+      {!pref && busy && <p role="status">Загружаем настройки…</p>}
       {pref && <form className="account-link" onSubmit={e=>{e.preventDefault();void run("save");}}>
-        <label>Имя в FinOps<input disabled={busy} maxLength={80} value={pref.display_name??""}
+        <label>Имя в FinOps<input autoComplete="nickname" disabled={busy} maxLength={80} value={pref.display_name??""}
           onChange={e=>setPref({...pref,display_name:e.target.value})}/></label>
         <label>Контактная почта (необязательно)<input type="email" autoComplete="email" disabled={busy}
           maxLength={254} value={pref.contact_email??""}
           onChange={e=>setPref({...pref,contact_email:e.target.value||null})}/></label>
-        <p>Для входа и восстановления пароля потребуется подтвердить почту.</p>
+        <p>Эта почта хранится в профиле. Ссылку для сброса пароля выдаёт бот FinOps в личном чате.</p>
         <label>Часовой пояс<input required disabled={busy} list="profile-zones" maxLength={64} value={pref.timezone}
           onChange={e=>setPref({...pref,timezone:e.target.value})}/></label>
+        <p>Часовой пояс определяет границы календарных отчётов на сайте и в боте.</p>
         <datalist id="profile-zones">{["UTC",...zones()].map(zone=><option key={zone} value={zone}/>)}</datalist>
         <label>Валюта общей оценки<select disabled={busy} value={pref.base_currency??"RUB"}
           onChange={e=>setPref({...pref,base_currency:e.target.value})}>
           {currencies.map(currency=><option key={currency}>{currency}</option>)}
         </select></label>
-        <button className="primary-button" disabled={busy}>Сохранить профиль</button>
+        <div className="profile-actions">
+          <button className="primary-button" disabled={busy||!changed}>Сохранить профиль</button>
+          {changed && <button className="ghost-button" type="button" disabled={busy} onClick={()=>{
+            setPref(savedPref);setNotice("");setError("");
+          }}>Отменить изменения</button>}
+        </div>
       </form>}
-      <button className="ghost-button" disabled={busy} onClick={()=>run("load")}>{pref?"Загрузить заново":"Открыть настройки"}</button>
-      <Administration/>
+      {error && <><p role="alert">{error}</p>
+        <button className="ghost-button" disabled={busy} onClick={()=>run("load")}>Загрузить настройки заново</button></>}
+      {notice && <p role="status">{notice}</p>}
     </article>
     <article>
       <h2>Удаление данных</h2>
       <p>Заявку рассматривают вручную. Она не удаляет данные автоматически. До рассмотрения её можно отозвать. Сначала сохраните копию через «Скачать JSON».</p>
-      {!review?<p>Откройте настройки, чтобы проверить статус заявки.</p>:<>
+      {!review?<p>{busy?"Проверяем статус заявки…":"Статус заявки сейчас недоступен."}</p>:<>
         <p>{review.pending?"Ожидает рассмотрения с "+new Date(review.created_at).toLocaleString("ru-RU"):"Активной заявки нет."}</p>
         {confirm?<><p>{review.pending?"Отозвать заявку?":"Отправить заявку на удаление данных FinOps?"}</p>
           <button className="ghost-button" disabled={busy} onClick={()=>setConfirm(false)}>Назад</button>
@@ -97,7 +118,7 @@ export default function ProfileSettings({onRefresh}:{onRefresh:()=>void}) {
           {review.pending?"Отозвать заявку":"Запросить удаление"}</button>}
       </>}
     </article>
-    {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+    <article><Administration/></article>
   </section>;
 }
 

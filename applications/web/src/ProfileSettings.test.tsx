@@ -3,10 +3,11 @@ import {renderToStaticMarkup} from "react-dom/server";
 vi.mock("./auth",()=>({getAccessToken:async()=>"synthetic"}));
 import ProfileSettings,{personalApi} from "./ProfileSettings";
 afterEach(()=>vi.unstubAllGlobals());
-it("never loads or submits private settings on mount",()=>{
+it("renders the profile shell without initiating a server-side settings request",()=>{
   const mock=vi.fn();vi.stubGlobal("fetch",mock);
   const text=renderToStaticMarkup(<ProfileSettings onRefresh={vi.fn()}/>);
-  expect(text).toContain("Открыть настройки");
+  expect(text).toContain("Личные настройки");
+  expect(text).not.toContain("Открыть настройки");
   expect(text).not.toContain("Подтвердить");
   expect(mock).not.toHaveBeenCalled();
 });
