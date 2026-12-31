@@ -88,8 +88,9 @@ jobs:
           # Never combine a Worker image with the previous tunnel manifest.
           grep -q 'name: TELEGRAM_API_URL' applications/bot/deployment.yaml || exit 0
           sed -i \
-            "s|image: ghcr.io/sniper541/homelab-finops/finops-bot:.*|image: ghcr.io/sniper541/homelab-finops/finops-bot:${GITHUB_SHA}|" \
+            "s|image: ghcr\.io:443/sniper541/homelab-finops/finops-bot:.*|image: ghcr.io:443/sniper541/homelab-finops/finops-bot:${GITHUB_SHA}|" \
             applications/bot/deployment.yaml
+          grep -Fq "image: ghcr.io:443/sniper541/homelab-finops/finops-bot:${GITHUB_SHA}" applications/bot/deployment.yaml
 
       - name: Commit updated image tag
         run: |
