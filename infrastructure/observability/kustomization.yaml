@@ -36,6 +36,6 @@ configMapGenerator:
   - name: finops-grafana-teamcity
     namespace: monitoring
     files:
-      - dashboards/teamcity.json
+      - dashboards/teamcity-overview.json
     options:
       disableNameSuffixHash: true

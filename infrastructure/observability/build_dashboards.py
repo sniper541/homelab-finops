@@ -313,7 +313,7 @@ def main():
     ])
     teamcity='namespace="teamcity",deployment=~"teamcity-server|teamcity-agent|postgres|buildkitd"'
     containers='namespace="teamcity",container!="",container!="POD",image!=""'
-    dashboard('teamcity', 'TeamCity · сервер и агенты', 'Состояние сервера TeamCity, агента сборок, PostgreSQL и BuildKit по метрикам Kubernetes.', [
+    dashboard('teamcity-overview', 'TeamCity · сервер и агенты', 'Состояние сервера TeamCity, агента сборок, PostgreSQL и BuildKit по метрикам Kubernetes.', [
         chart('Доступные реплики TeamCity', 'short',
               ('kube_deployment_status_replicas_available{'+teamcity+'}', '{{deployment}}'),
               description='Сколько реплик каждого компонента Kubernetes считает доступными. Ноль означает, что компонент не готов.'),
