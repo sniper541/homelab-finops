@@ -2,6 +2,8 @@ apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
   name: finops-mail
+  labels:
+    release: monitoring
 spec:
   groups:
     - name: finops-mail
