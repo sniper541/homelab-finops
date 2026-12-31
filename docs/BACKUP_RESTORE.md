@@ -24,6 +24,8 @@ Windows-задача `Homelab FinOps Backup` запускается в 09:00 п�
 
 Согласованные Kubernetes Secrets FinOps, Grafana и PostgreSQL exporter сохранены отдельным комплектом `secrets-20261230T130312216Z` под DPAPI профиля владельца. Данные не выводятся в журнал. Проверка расшифровывает сохранённый комплект в памяти и проверяет восстановление восьми Secrets на tmpfs контейнера без сети. Синтетический неполный комплект отклонён. После ротации запусти `Backup-FinOps.ps1 -Root <каталог> -CaptureSecrets` из того же профиля. Для повторной проверки используй `-CheckSecretsFrom <комплект>` с тем же `-Root`.
 
+Пять Kubernetes Secrets Stalwart, включая ключ снимка RocksDB, сохранены под DPAPI в отдельном проверенном комплекте. После ротации запусти `Backup-FinOps.ps1 -Root <каталог> -CaptureSecrets -MailSecrets`. Для повторной проверки из того же профиля используй `-CheckSecretsFrom <комплект> -MailSecrets` с тем же `-Root`. Проверка читает только сохранённый комплект и проверяет его импорт в контейнере без сети.
+
 Операционный результат записывается в `backup_checks`. Его читает панель владельца. В Prometheus срабатывает `FinOpsBackupFailed` при ошибке проверки и `FinOpsBackupCheckStale` при отсутствии результата или его возрасте более 26 часов. Данные Prometheus за семь суток и локальное состояние Alertmanager расходные. Правила, конфигурация и дашборды восстанавливаются из GitOps. Исторический архив Keycloak хранится отдельно. Vault и Kafka выведены, их текущие зависимости заменены Kubernetes Secrets и PostgreSQL. [Приёмка вывода](ROADMAP_ARCHIVE.md#вывод-kafka-vault-и-keycloak).
 
 ## Возврат после потери VM

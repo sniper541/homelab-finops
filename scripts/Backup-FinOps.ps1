@@ -5,7 +5,8 @@ param(
     [switch] $ApiProbe,
     [switch] $PruneExpired,
     [switch] $CaptureSecrets,
-    [string] $CheckSecretsFrom
+    [string] $CheckSecretsFrom,
+    [switch] $MailSecrets
 )
 
 Set-StrictMode -Version Latest
@@ -155,12 +156,12 @@ function Test-ProtectedGeneration {
 }
 
 function Test-ProtectedSecrets {
-    param([string] $Directory)
+    param([string] $Directory, [string] $Operation)
     $hash = (Get-Content -Raw -LiteralPath (Join-Path $Directory 'sha256.txt')).Trim()
     if ($hash -cnotmatch '^[A-F0-9]{64}$') { throw 'Invalid secret archive checksum.' }
     $bytes = Read-ProtectedBackup (Join-Path $Directory 'secrets.dpapi') $hash
     try {
-        $result = Invoke-BackupSsh 'verify-secrets' @(,$bytes)
+        $result = Invoke-BackupSsh $Operation @(,$bytes)
         if ([Text.Encoding]::ASCII.GetString($result).Trim() -cne 'secrets-ok') {
             throw 'Isolated secret import failed.'
         }
@@ -213,25 +214,29 @@ try {
             ($CaptureSecrets -and $CheckSecretsFrom))) {
         throw 'Secret backup modes must be used separately from data backup and retention.'
     }
+    if ($MailSecrets -and -not ($CaptureSecrets -or $CheckSecretsFrom)) {
+        throw 'MailSecrets requires a secret capture or check operation.'
+    }
+    $secretOperation = if ($MailSecrets) { 'mail-secrets' } else { 'secrets' }
     if ($CheckSecretsFrom) {
         $step = 'verify saved secrets'
-        Test-ProtectedSecrets (Get-Item -LiteralPath $CheckSecretsFrom).FullName
+        Test-ProtectedSecrets (Get-Item -LiteralPath $CheckSecretsFrom).FullName "verify-$secretOperation"
         Write-Output 'Verified secret archive import in isolation.'
         exit 0
     }
     if ($CaptureSecrets) {
         $step = 'collect and encrypt allowed secrets'
-        $name = [DateTimeOffset]::UtcNow.ToString("'secrets-'yyyyMMdd'T'HHmmssfff'Z'")
+        $name = "$secretOperation-$([DateTimeOffset]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'"))"
         $directory = Join-Path $backupRoot.FullName "$name.partial"
         [void] (New-Item -Path $directory -ItemType Directory)
-        $secrets = Invoke-BackupSsh 'secrets'
+        $secrets = Invoke-BackupSsh $secretOperation
         try {
             $hash = Save-ProtectedBackup (Join-Path $directory 'secrets.dpapi') $secrets
             Set-Content -LiteralPath (Join-Path $directory 'sha256.txt') -Value $hash
         }
         finally { [Array]::Clear($secrets) }
         $step = 'verify isolated secret import'
-        Test-ProtectedSecrets $directory
+        Test-ProtectedSecrets $directory "verify-$secretOperation"
         $step = 'publish verified secret archive'
         [System.IO.Directory]::Move($directory, (Join-Path $backupRoot.FullName $name))
         Write-Output "Verified $name."
