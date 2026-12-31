@@ -29,7 +29,7 @@ spec:
         # by kube-prometheus-stack. These rules add application-specific signals.
         - alert: FinOpsBotUnavailable
           expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-bot"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-bot"})
-          for: 2m
+          for: 10m
           labels:
             finops_notify: "true"
             severity: critical
@@ -38,7 +38,7 @@ spec:
             description: Проверьте Kubernetes Secret бота, готовность Worker и ответы getUpdates. Исключите второй poller. Не выводите токены и не отключайте проверку ключа хоста.
         - alert: FinOpsAPIUnavailable
           expr: (kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"} == 0) or absent(kube_deployment_status_replicas_available{namespace="finops",deployment="finops-api"})
-          for: 2m
+          for: 10m
           labels:
             finops_notify: "true"
             severity: critical
@@ -99,7 +99,7 @@ spec:
             description: Проверка не проходила более 26 часов или статус недоступен. Проверьте компьютер с внешним архивом, расписание и доступность API.
         - alert: FinOpsPostgreSQLDown
           expr: min(pg_up) == 0 or absent(pg_up)
-          for: 2m
+          for: 10m
           labels:
             finops_notify: "true"
             namespace: finops
