@@ -1,10 +1,10 @@
 # Текущее состояние Homelab FinOps
 
-## Текущий этап — [29 · Наблюдаемость](ROADMAP_DETAILS.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+## Текущий этап — [32 · Production release](ROADMAP_DETAILS.md#stage-32). [29 · Наблюдаемость завершён](ROADMAP_ARCHIVE.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 Этап 28. На E: работает ежедневная копия PostgreSQL, Grafana и GitOps с автоматической проверкой и удержанием поколений. Согласованные Kubernetes Secrets сохранены отдельно под DPAPI. Из копии проверены готовность API за 6 с и Grafana SQLite за 2 с. [Порядок восстановления](BACKUP_RESTORE.md).
 
-Этап 29. В production работают метрики API и Telegram и поиск обезличенных событий в Loki. Живая проверка подтвердила поиск HTTP 401 по серверному ID. API `2959ab3` запрашивает действующий курс ЦБ на московскую дату. GitOps `f8cf74d` и все 106 запросов Grafana проверены. Изолированный Alertmanager проверен на срабатывании и снятии. Владелец разрешил тест и создал нового отдельного бота. Токен сохранён на сервере с правами 600. Прямое HTTPS-подключение Linux и Kubernetes к Telegram Bot API истекает по тайм-ауту. Владелец выбрал существующий маршрут. Для проверки срабатывания и снятия нужны адрес маршрута и подтверждение чата.
+Этап 29. Production Alertmanager отправил служебному Telegram-боту `firing` и `resolved` без ошибок. Рабочий маршрут пяти алертов описан в observability GitOps. Метрики API и Telegram и поиск обезличенных событий в Loki проверены. [Результаты](../infrastructure/observability/VALIDATION.md#этап-29).
 
 Этап 30. Изолированная регрессия и восстановление пройдены. На одной реплике API ступень до 8 пользователей дала 35,6 запроса/с без ошибок. С 16 пользователей появились HTTP 503. Проверены 321 запись после перезапуска, два профиля в Chromium и восстановление после отказа PostgreSQL. [Замеры и матрица](TESTING.md#этап-30--регрессия-и-нагрузка).
 

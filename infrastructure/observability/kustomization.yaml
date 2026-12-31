@@ -4,6 +4,7 @@ resources:
   - resources/monitors.yaml
   - resources/postgres-exporter.yaml
   - resources/alerts.yaml
+  - resources/telegram-alerts.yaml
   - logging/workloads.yaml
 configMapGenerator:
   - name: finops-loki-config
