@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: finops-mail
+resources:
+  - statefulset.yaml
+  - services.yaml
+  - networkpolicy.yaml
+  - alerts.yaml
+configMapGenerator:
+  - name: finops-mail-config
+    files:
+      - config.json

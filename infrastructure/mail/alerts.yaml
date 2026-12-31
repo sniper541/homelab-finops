@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: finops-mail
+spec:
+  groups:
+    - name: finops-mail
+      rules:
+        - alert: FinOpsMailUnavailable
+          expr: |
+            kube_statefulset_status_replicas_ready{namespace="finops-mail",statefulset="finops-mail"}
+              < kube_statefulset_replicas{namespace="finops-mail",statefulset="finops-mail"}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: FinOps mail is unavailable
+            description: The mail StatefulSet has fewer ready replicas than expected.
+        - alert: FinOpsMailStorageLow
+          expr: |
+            kubelet_volume_stats_available_bytes{namespace="finops-mail",persistentvolumeclaim="data-finops-mail-0"}
+              / kubelet_volume_stats_capacity_bytes{namespace="finops-mail",persistentvolumeclaim="data-finops-mail-0"} < 0.15
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: FinOps mail storage is low
+            description: The mail volume has less than fifteen percent capacity free.
