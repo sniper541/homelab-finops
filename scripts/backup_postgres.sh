@@ -132,6 +132,9 @@ else:
       printf 'api-ok\n'
     fi
     ;;
+  mail-snapshot)
+    exec python3 "$(dirname "$0")/backup_mail.py"
+    ;;
   secrets | mail-secrets)
     {
       if [[ "$1" == mail-secrets ]]; then
