@@ -1,6 +1,6 @@
 # Текущее состояние Homelab FinOps
 
-## Текущий этап — [32 · Production release](ROADMAP_DETAILS.md#stage-32). [29 · Наблюдаемость завершён](ROADMAP_ARCHIVE.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+## Текущий этап — [32A · Почта, регистрация и личный кабинет](ROADMAP_DETAILS.md#stage-32a). [Закрытый RC этапа 32 принят](RELEASE_READINESS.md#проверка-закрытого-rc-31122026). [29 · Наблюдаемость завершён](ROADMAP_ARCHIVE.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 Этап 28. На E: работает ежедневная копия PostgreSQL, Grafana и GitOps с автоматической проверкой и удержанием поколений. Согласованные Kubernetes Secrets сохранены отдельно под DPAPI. Из копии проверены готовность API за 6 с и Grafana SQLite за 2 с. [Порядок восстановления](BACKUP_RESTORE.md).
 
@@ -40,7 +40,7 @@
 
 ## Последняя подтверждённая поставка
 
-- 31.12.2026 устранён отказ загрузки образов Web и Bot из GHCR. PR #4 `24c1e0e` сохраняет явный HTTPS-порт в манифестах и CI. Итоговый GitOps `1ec856e`. API и Web готовы 2/2, бот 1/1, observability Synced/Healthy. Подготовлен [закрытый RC](RELEASE_READINESS.md#проверка-закрытого-rc-31122026). Следующий шаг — принять RC и подтвердить сетевые условия [почты](MAIL.md) для 32A.
+- 31.12.2026 устранён отказ загрузки образов Web и Bot из GHCR. PR #4 `24c1e0e` сохраняет явный HTTPS-порт в манифестах и CI. Итоговый GitOps `1ec856e`. API и Web готовы 2/2, бот 1/1, observability Synced/Healthy. Владелец принял [закрытый RC](RELEASE_READINESS.md#проверка-закрытого-rc-31122026). Тег `v1.0.0-rc.1` указывает на `1ec856e`. Следующий шаг — настроить [почту](MAIL.md) для 32A.
 
 - 29.12.2026 выпущен 27B. API, Web и бот работают на образах `51e0d93`, все пять workflow прошли. Argo CD Synced/Healthy на `dc905ce`. PostgreSQL на `a62903ed9b42`. Readiness API и Web вернули 200, защищённые маршруты без токена — 401. Владелец согласовал выпуск без свежей внешней копии. Полный цикл во всех интерфейсах запланирован в 27F.
 
