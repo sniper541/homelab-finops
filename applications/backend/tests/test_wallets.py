@@ -74,3 +74,27 @@ async def test_bot_web_share_wallet(client, users, issue_token):
     assert (await client.get("/wallets",headers=a)).json()[0]["id"]==result.json()["id"]
     assert (await client.get("/bot/wallets",headers=a)).status_code==403
     assert (await client.get("/wallets",headers=bot)).status_code==403
+
+
+@pytest.mark.anyio
+async def test_delete_unused_wallet_only(client, users, issue_token):
+    a,b = [{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
+
+    async def create(name, opening="0"):
+        res = await client.post("/wallets", headers={**a, "Idempotency-Key":str(uuid4())},
+                                json=dict(name=name,kind="cash",currency="RUB",opening_balance=opening))
+        assert res.status_code == 200
+        return res.json()["id"]
+
+    empty = await create("empty")
+    funded = await create("funded", "1")
+    used = await create("used")
+    assert (await client.post("/transfers", headers={**a,"Idempotency-Key":str(uuid4())},
+                              json=dict(from_wallet=used,to_wallet=funded,amount="1"))).status_code == 200
+    assert (await client.delete(f"/wallets/{empty}?version=1", headers=b)).status_code == 404
+    assert (await client.delete(f"/wallets/{empty}?version=2", headers=a)).status_code == 409
+    for wallet in (funded, used):
+        res = await client.delete(f"/wallets/{wallet}?version=1", headers=a)
+        assert res.status_code == 409 and res.json()["detail"] == "Wallet is in use"
+    assert (await client.delete(f"/wallets/{empty}?version=1", headers=a)).json() == {"deleted": True}
+    assert [r["id"] for r in (await client.get("/wallets", headers=a)).json()] == [funded, used]

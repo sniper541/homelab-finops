@@ -17,7 +17,9 @@ const base = import.meta.env.VITE_API_BASE_URL ?? "/api";
 
 export function moneyText(value:string, currency:string) {
   const [whole, fraction=""] = value.split(".");
-  return whole.replace(/\B(?=(\d{3})+(?!\d))/g," ") + "," + fraction.replace(/0+$/,"").padEnd(2,"0") + " " + currency;
+  const decimals = fraction.replace(/0+$/,"");
+  const amount = whole.replace(/\B(?=(\d{3})+(?!\d))/g," ") + (decimals ? "," + decimals.padEnd(2,"0") : "");
+  return amount + (currency === "RUB" || currency === "₽" ? "₽" : " " + currency);
 }
 
 export async function ledgerRequest(path:string, options:RequestInit={}) {
@@ -26,6 +28,10 @@ export async function ledgerRequest(path:string, options:RequestInit={}) {
     ...options.headers, ...bearerHeader(token), Accept:"application/json"
   }});
   if(path==="/entries" && response.status===404)throw new Error("Счёт или категория недоступны. Обновите страницу.");
+  if(options.method==="DELETE" && path.startsWith("/wallets/") && response.status===409) {
+    const body = await response.json().catch(()=>null);
+    if(body?.detail==="Wallet is in use") throw new Error("У счёта есть начальный остаток или связанные записи. Его можно перенести в архив.");
+  }
   if(!response.ok) throw new Error(response.status===409 ? "Данные изменились или название уже занято. Обновите список." :
     response.status===422 ? "Проверьте сумму, название и валюту." :
     response.status===401 || response.status===403 ? "Сессия истекла. Войдите заново." :
@@ -36,6 +42,7 @@ export async function ledgerRequest(path:string, options:RequestInit={}) {
 export default function Wallets({ refresh, categories=[], onRefresh }: {
   refresh:object; categories?:Category[]; onRefresh?:()=>void
 }) {
+  const [confirmDelete,setConfirmDelete]=useState(false);
   const [items,setItems]=useState<Account[]>([]);
   const [valuation,setValuation]=useState<Valuation>();
   const [valuationUnavailable,setValuationUnavailable]=useState(false);
@@ -86,14 +93,14 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
   const source=items.find(a=>a.id===from);
   const crossCurrency=Boolean(source && destination && source.currency!==destination.currency);
   function open(next:Mode,item?:Account) {
-    setFormId(v=>v+1);setEditing(item);setMode(next);setFrom(items[0]?.id??0);setTarget(0);
+    setFormId(v=>v+1);setConfirmDelete(false);setEditing(item);setMode(next);setFrom(items[0]?.id??0);setTarget(0);
     setIcon(item && Object.hasOwn(icons,item.icon) ? item.icon : "wallet");setColor(item?.color??colors[0]);
     setError("");setNotice("");key.current=crypto.randomUUID();previous.current="";
     dialog.current?.showModal();
   }
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if(pending.current)return;
+    if(pending.current || confirmDelete)return;
     const data=new FormData(e.currentTarget);
     const field=(n:string)=>String(data.get(n)??"").trim();
     const amount=field("amount").replace(",",".");
@@ -112,6 +119,15 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
       });
       dialog.current?.close();setNotice(mode==="move"?"Перевод выполнен":"Счёт сохранён");setReload(v=>v+1);onRefresh?.();
     } catch(e) {setError(e instanceof Error?e.message:"Не удалось сохранить")}
+    finally {pending.current=false;setSaving(false)}
+  }
+  async function deleteWallet() {
+    if(!editing || pending.current)return;
+    pending.current=true;setSaving(true);setError("");
+    try {
+      await ledgerRequest("/wallets/"+editing.id+"?version="+editing.version,{method:"DELETE"});
+      dialog.current?.close();setNotice("Счёт удалён");setReload(v=>v+1);onRefresh?.();
+    } catch(e) {setError(e instanceof Error?e.message:"Не удалось удалить счёт")}
     finally {pending.current=false;setSaving(false)}
   }
   return <section id="wallets" className="ledger">
@@ -162,7 +178,16 @@ export default function Wallets({ refresh, categories=[], onRefresh }: {
         {mode==="edit"?<label><input type="checkbox" name="archive" defaultChecked={editing?.archived}/> В архиве</label>:
           <label>{mode==="move"?"Сумма перевода":"Начальный остаток"}<input name="amount" required inputMode="decimal" maxLength={18} defaultValue={mode==="create"?"0":""} pattern={mode==="move"?"[0-9]+([.,][0-9]{1,2})?":"-?[0-9]+([.,][0-9]{1,2})?"}/></label>}
         {error && <p role="alert">{error}</p>}
-        <button className="primary-button" disabled={saving}>{saving?"Сохраняем…":mode==="move"?"Подтвердить перевод":"Сохранить"}</button>
+        {confirmDelete ? <>
+          <p>Удалить «{editing?.name}» навсегда? Удалить можно только счёт без начального остатка и связанных записей.</p>
+          <div className="ledger-head">
+            <button type="button" className="ghost-button" disabled={saving} onClick={()=>{setConfirmDelete(false);setError("")}}>Отмена</button>
+            <button type="button" className="primary-button" disabled={saving} onClick={deleteWallet}>{saving?"Удаляем…":"Удалить навсегда"}</button>
+          </div>
+        </> : <div className="ledger-head">
+          <button className="primary-button" disabled={saving}>{saving?"Сохраняем…":mode==="move"?"Подтвердить перевод":"Сохранить"}</button>
+          {mode==="edit" && <button type="button" className="ghost-button" disabled={saving} onClick={()=>{setConfirmDelete(true);setError("")}}>Удалить счёт</button>}
+        </div>}
       </form>
     </dialog>
   </section>

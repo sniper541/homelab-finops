@@ -5,6 +5,7 @@ import time
 from datetime import datetime
 
 import httpx
+from money import money_text
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ConversationHandler
 
@@ -19,7 +20,7 @@ def expire(data, token):
 
 def label(row):
     sign = "+" if row["category"]["type"]=="income" else "−"
-    return f"{sign}{row['amount_text']} {row['currency'] or 'без валюты'} · {row['category']['name']}"
+    return f"{sign}{money_text(row['amount_text'], row['currency'])} · {row['category']['name']}"
 
 
 async def browse(update, context, request, ack, parse, menu, show_screen, home_button):

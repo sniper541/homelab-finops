@@ -16,7 +16,7 @@ it("keeps kopecks in dashboard totals",()=>{
 
 it("shows exact minor units without destructive actions in overview",()=>{
  const html=renderToStaticMarkup(<HistoryPanel transactions={[row]} refreshing={false} onRefresh={()=>{}}/>);
- expect(html).toContain("101,15 ₽");
+ expect(html).toContain("101,15₽");
  expect(html).toContain("2026");
  expect(html).toContain("Без счёта");
  expect(html).toContain("Корзина");
