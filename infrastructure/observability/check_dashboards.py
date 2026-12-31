@@ -18,6 +18,8 @@ for path in sorted((Path(__file__).parent / 'dashboards').glob('*.json')):
     assert data['uid'] and len({p['id'] for p in data['panels']}) == len(data['panels'])
     for panel in data['panels']:
         for target in panel.get('targets', []):
+            if target['datasource']['type'] != 'prometheus':
+                continue
             expr = target['expr'].replace('$__rate_interval', '5m')
             for name in ('namespace', 'pod', 'service'):
                 expr = expr.replace('$' + name, '.*')

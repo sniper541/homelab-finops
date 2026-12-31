@@ -1,4 +1,4 @@
-"""Generate the six provisioned dashboards using Grafana's native panel system."""
+"""Generate provisioned dashboards using Grafana's native panels."""
 import json
 from pathlib import Path
 
@@ -16,6 +16,58 @@ HTTP_RATE = f'({RATE}) or {ZERO}'
 P95 = 'histogram_quantile(0.95, sum by (le) (rate(finops_http_request_duration_seconds_bucket[$__rate_interval])))'
 PODCPU = 'sum by (pod) (rate(container_cpu_usage_seconds_total{container!="",container!="POD",namespace=~"$namespace",pod=~"$pod"}[$__rate_interval]))'
 PODRAM = 'sum by (pod) (container_memory_working_set_bytes{container!="",container!="POD",namespace=~"$namespace",pod=~"$pod"})'
+
+
+HINTS = {
+    'Открытые веб-соединения': 'Текущее число клиентских соединений на входах HTTP и HTTPS.',
+    'Объём входящего и исходящего трафика': 'Сколько байт в секунду шлюз получает и отправляет через HTTPS.',
+    'Соединения по точке входа': 'Число соединений на каждой точке входа шлюза.',
+    'Доступные экземпляры API': 'Число реплик API, с которых Prometheus успешно получает метрики.',
+    'Запросы в обработке': 'Число запросов, которые обрабатываются прямо сейчас во всех репликах API.',
+    'Перезапуски за час': 'Сколько раз контейнеры перезапустились за последний час. Рост помогает заметить аварии и нехватку ресурсов.',
+    'Доля ошибок сервера · 5xx': 'Процент запросов API, которые завершились серверной ошибкой.',
+    'RAM процесса API': 'Объём физической памяти в байтах, занимаемой каждым процессом API.',
+    'Доступность каждого экземпляра API': '1 — Prometheus получает метрики реплики. 0 — сбор завершился ошибкой.',
+    'Возраст курсов валют': 'Секунды с даты действия последнего набора курсов. Рост показывает, когда курсы устаревают.',
+    'Обновление курсов валют': 'Число попыток обновления в секунду по результату. Ошибки помогают обнаружить проблемы источника.',
+    'Возраст проверки резервной копии': 'Секунды с последней зарегистрированной проверки. Рост больше суток помогает обнаружить пропуск задания.',
+    'Зарегистрированные профили': 'Общее число профилей FinOps без идентификаторов пользователей.',
+    'Регистрации · 24 часа': 'Число профилей, созданных за последние 24 часа.',
+    'Telegram · входящие обновления': 'Входящие события Telegram в секунду и число событий, обработку которых ограничила защита от частых запросов.',
+    'Telegram · ошибки воркера': 'Частота ошибок Telegram-воркера в секунду по этапу обработки.',
+    'Напоминания · исходы доставки': 'Число попыток доставки в секунду по результату обработки.',
+    'Напоминания · ожидание выдачи или подтверждения': 'Сколько секунд самое старое ожидающее напоминание находится на каждом этапе.',
+    'RAM · доступно': 'Объём памяти в байтах, который Linux может выделить приложениям с учётом освобождаемого кеша.',
+    'Время работы сервера': 'Время с последней загрузки Linux. Падение показывает перезагрузку.',
+    'Работающие Pod': 'Число Pod в фазе Running. Готовность отдельных приложений проверяйте по числу доступных реплик.',
+    'Пространства имён': 'Число пространств имён Kubernetes.',
+    'CPU · загрузка': 'Доля занятого процессорного времени по всем ядрам VM в процентах.',
+    'RAM · используется': 'Доля физической памяти VM, которую Linux сейчас считает недоступной для новых приложений.',
+    'Диск · занято': 'Доля занятого места на корневой файловой системе Linux в процентах.',
+    'Очередь задач CPU · load average': 'Среднее число задач, готовых к выполнению или ожидающих I/O, за 1, 5 и 15 минут.',
+    'Память · использовано и доступно': 'Объём используемой и доступной RAM VM в байтах.',
+    'Диск · чтение и запись': 'Интенсивность дискового чтения и записи в байтах в секунду.',
+    'Сеть · входящий и исходящий поток': 'Скорость приёма и передачи на сетевых интерфейсах VM в байтах в секунду.',
+    'RAM по Pod · топ-8': 'Объём рабочей памяти для восьми Pod с наибольшим потреблением.',
+    'Состояния Pod': 'Число Pod по фазам Kubernetes. Длительные Pending и Failed помогают найти проблему запуска.',
+    'Недоступные экземпляры приложений': 'Сколько запрошенных реплик Deployment сейчас недоступно.',
+    'Диск · среднее время операции': 'Среднее время чтения или записи на блочном устройстве в секундах.',
+    'Соединения с базой': 'Число открытых клиентских подключений PostgreSQL.',
+    'Кто использует RAM · топ-6': 'Шесть Pod с наибольшим текущим объёмом рабочей памяти.',
+    'Что требует внимания': 'Срабатывающие оповещения Prometheus по названию и уровню.',
+    'Соединения · все базы': 'Текущее число открытых подключений ко всем базам экземпляра PostgreSQL.',
+    'Активные соединения · FinOps': 'Соединения с базой FinOps, которые сейчас выполняют запрос.',
+    'Лимит соединений': 'Максимальное число обычных и служебных соединений по настройке PostgreSQL max_connections.',
+    'Размер базы FinOps': 'Место на диске, занятое базой FinOps, в байтах.',
+    'Состояния соединений': 'Количество соединений FinOps по состояниям PostgreSQL, включая активные и ожидающие.',
+    'Транзакции · фиксация и откат': 'Число зафиксированных и откаченных транзакций PostgreSQL в секунду.',
+    'Чтение из кеша · доля попаданий': 'Процент обращений к блокам, которые PostgreSQL обслужил из своего буферного кеша.',
+    'Строки · чтение и изменение': 'Число строк в секунду по операциям базы. Резкие изменения помогают найти необычную нагрузку.',
+    'Блокировки по типу': 'Число удерживаемых блокировок PostgreSQL по режиму совместимости.',
+    'Взаимные блокировки за час': 'Сколько раз за час PostgreSQL разорвал цикл взаимного ожидания транзакций.',
+}
+LOKI = {'type': 'loki', 'uid': 'finops-loki'}
+
 
 
 def variable(name, query):
@@ -61,8 +113,8 @@ def dashboard(slug, title, description, specs, variables=()):
                                 'showPoints': 'never', 'spanNulls': False, 'axisCenteredZero': False, 'axisSoftMax': 1}
         else:
             options = {'showHeader': True, 'cellHeight': 'sm', 'sortBy': [{'displayName': 'Проблема', 'desc': False}]}
-        hint = extra.get('description', '')
-        if extra.get('health'):
+        hint = extra.get('description', HINTS.get(name, ''))
+        if extra.get('health') and not hint:
             hint = 'Работает — метрика доступности равна 1. Недоступно — 0. При отсутствии измерений проверьте сборщик метрик и состояние Pod.'
         elif not hint and unit == 'reqps':
             hint = 'Среднее число запросов в секунду за выбранное окно. Ноль при работающем сборщике означает отсутствие запросов.'
@@ -72,10 +124,18 @@ def dashboard(slug, title, description, specs, variables=()):
             hint = 'p50 — медиана; p95 и p99 — время, быстрее которого завершились 95% и 99% запросов. Меньше — лучше. Без трафика задержка не вычисляется.'
         if 'thresholds' in extra:
             hint += f" Предупреждение от {extra['thresholds'][0]}, высокий уровень от {extra['thresholds'][1]}."
-        panel = {'id': len(panels) + 1, 'title': name, 'type': kind, 'datasource': DS,
+        if kind == 'logs':
+            options = {'showTime': True, 'showLabels': False, 'showLogDetails': True, 'wrapLogMessage': True,
+                       'sortOrder': 'Descending', 'enableLogDetails': True}
+        datasource = LOKI if kind == 'logs' else DS
+        panel = {'id': len(panels) + 1, 'title': name, 'type': kind, 'datasource': datasource,
                  'description': hint.strip(), 'gridPos': {'x': x, 'y': y, 'w': width, 'h': height},
                  'fieldConfig': {'defaults': fields, 'overrides': []}, 'options': options,
-                 'targets': [{'refId': chr(65+i), 'expr': q, 'legendFormat': legend, 'range': kind == 'timeseries', 'instant': kind != 'timeseries', 'format': 'table' if kind == 'table' else 'time_series', 'datasource': DS} for i, (q, legend) in enumerate(queries)]}
+                 'targets': [{'refId': chr(65+i), 'expr': q, 'legendFormat': legend, 'range': kind == 'timeseries', 'instant': kind != 'timeseries', 'format': 'table' if kind == 'table' else 'time_series',  'datasource': datasource} for i, (q, legend) in enumerate(queries)]}
+        if kind == 'logs':
+            panel['targets'] = [{'refId': chr(65+i), 'expr': q, 'datasource': LOKI, 'queryType': 'range'}
+                                for i, (q, _) in enumerate(queries)]
+        assert panel['description'], name
         if kind == 'table':
             panel['transformations'] = [{'id': 'organize', 'options': {'excludeByName': {'Time': True}, 'renameByName': {'alertname': 'Проблема', 'severity': 'Уровень', 'Value': 'Объектов'}}}]
         panels.append(panel)
@@ -85,7 +145,7 @@ def dashboard(slug, title, description, specs, variables=()):
               'timezone': 'browser', 'schemaVersion': 39, 'version': 1, 'editable': False, 'refresh': '30s',
               'time': {'from': 'now-1h', 'to': 'now'}, 'timepicker': {'refresh_intervals': ['30s', '1m', '5m']},
               'templating': {'list': list(variables)}, 'panels': panels,
-              'links': [{'type': 'dashboards', 'title': 'FinOps Platform', 'tags': ['finops'], 'asDropdown': True, 'includeVars': True, 'keepTime': True}]}
+              'links': [{'type': 'dashboards', 'title': 'Дашборды платформы', 'tags': ['finops'], 'asDropdown': True, 'includeVars': True, 'keepTime': True}]}
     (ROOT / 'dashboards' / (slug + '.json')).write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
 
 
@@ -161,6 +221,14 @@ def main():
         stat('Регистрации · 24 часа', 'max(finops_profiles_registered_last_day)'),
         stat('Профили с действующей сессией', 'max(finops_profiles_with_active_session)',
              description='Уникальные профили с действующей сессией Web или Mini App.'),
+        chart('CPU контейнеров FinOps', 'cores',
+              ('sum by(pod) (rate(container_cpu_usage_seconds_total{namespace="finops",container=~"finops-api|finops-bot|finops-web"}[$__rate_interval]))', '{{pod}}')),
+        chart('RAM контейнеров FinOps', 'bytes',
+              ('sum by(pod) (container_memory_working_set_bytes{namespace="finops",container=~"finops-api|finops-bot|finops-web"})', '{{pod}}'),
+              description='Рабочая память веба, API и Telegram-бота в байтах по каждому Pod.'),
+        chart('Доступные реплики FinOps', 'short',
+              ('kube_deployment_status_replicas_available{namespace="finops",deployment=~"finops-api|finops-bot|finops-web"}', '{{deployment}}'),
+              description='Число доступных Kubernetes реплик веба, API и бота. Снижение до нуля требует проверки Pod и событий.'),
         chart('Telegram · входящие обновления', 'ops',
               ('sum(rate(finops_bot_updates_total[$__rate_interval]))', 'Обновления'),
               ('sum(rate(finops_bot_rate_limited_total[$__rate_interval]))', 'Ограничены')),
@@ -202,6 +270,32 @@ def main():
         chart('Строки · чтение и изменение', 'ops', *[(f'sum(rate(pg_stat_database_tup_{suffix}{pg}[$__rate_interval]))', label) for suffix,label in [('returned','Чтение'),('inserted','Добавлено'),('updated','Обновлено'),('deleted','Удалено')]]),
         chart('Блокировки по типу', 'short', (f'sum by(mode) (pg_locks_count{pg})', '{{mode}}')),
         chart('Взаимные блокировки за час', 'short', (f'sum(increase(pg_stat_database_deadlocks{pg}[1h]))', 'Взаимные блокировки')),
+    ])
+
+    dashboard('finops-logs', 'Диагностика API и Telegram', 'Обезличенные диагностические записи FinOps. События доступны до 24 часов.', [
+        ('logs', 'Ошибки API', '', [('{app="finops-api"} | json | status >= 500', '')], 24,
+         {'description': 'Ответы API с кодом 5xx. Запись показывает шаблон маршрута, статус и идентификатор запроса без содержимого запроса.'}),
+        ('logs', 'События Telegram-бота', '', [('{app="finops-bot"}', '')], 24,
+         {'description': 'Разрешённые диагностические события Telegram-бота. Текст сообщений и финансовые записи не собираются.'}),
+    ])
+    teamcity='namespace="teamcity",deployment=~"teamcity-server|teamcity-agent|postgres|buildkitd"'
+    containers='namespace="teamcity",container!="",container!="POD",image!=""'
+    dashboard('teamcity', 'TeamCity · сервер и агенты', 'Состояние сервера TeamCity, агента сборок, PostgreSQL и BuildKit по метрикам Kubernetes.', [
+        chart('Доступные реплики TeamCity', 'short',
+              ('kube_deployment_status_replicas_available{'+teamcity+'}', '{{deployment}}'),
+              description='Сколько реплик каждого компонента Kubernetes считает доступными. Ноль означает, что компонент не готов.'),
+        chart('Ожидаемые реплики TeamCity', 'short',
+              ('kube_deployment_spec_replicas{'+teamcity+'}', '{{deployment}}'),
+              description='Настроенное число реплик. Сравните с доступными, чтобы заметить недоступный сервер или агент.'),
+        chart('CPU TeamCity по Pod', 'cores',
+              ('sum by(pod) (rate(container_cpu_usage_seconds_total{'+containers+'}[$__rate_interval]))', '{{pod}}')),
+        chart('RAM TeamCity по Pod', 'bytes',
+              ('sum by(pod) (container_memory_working_set_bytes{'+containers+'})', '{{pod}}'),
+              description='Рабочая память контейнеров TeamCity по Pod в байтах. Сравните потребление при сборках и в простое.'),
+        chart('Перезапуски за час', 'short',
+              ('sum by(pod) (increase(kube_pod_container_status_restarts_total{namespace="teamcity"}[1h]))', '{{pod}}')),
+        chart('Состояния Pod', 'short',
+              ('sum by(phase) (kube_pod_status_phase{namespace="teamcity"})', '{{phase}}')),
     ])
 
 

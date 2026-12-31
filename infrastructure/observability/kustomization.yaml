@@ -18,10 +18,22 @@ configMapGenerator:
   - name: finops-grafana-dashboards
     namespace: monitoring
     files:
+      - dashboards/finops-application.json
+      - dashboards/postgresql.json
+      - dashboards/finops-logs.json
+    options:
+      disableNameSuffixHash: true
+  - name: finops-grafana-system
+    namespace: monitoring
+    files:
       - dashboards/platform-overview.json
       - dashboards/kubernetes-node.json
-      - dashboards/finops-application.json
       - dashboards/edge-web.json
-      - dashboards/postgresql.json
+    options:
+      disableNameSuffixHash: true
+  - name: finops-grafana-teamcity
+    namespace: monitoring
+    files:
+      - dashboards/teamcity.json
     options:
       disableNameSuffixHash: true
