@@ -6,7 +6,8 @@ param(
     [switch] $PruneExpired,
     [switch] $CaptureSecrets,
     [string] $CheckSecretsFrom,
-    [switch] $MailSecrets
+    [switch] $MailSecrets,
+    [switch] $MailSnapshot
 )
 
 Set-StrictMode -Version Latest
@@ -217,6 +218,35 @@ try {
     if ($MailSecrets -and -not ($CaptureSecrets -or $CheckSecretsFrom)) {
         throw 'MailSecrets requires a secret capture or check operation.'
     }
+    if ($MailSnapshot) {
+        if ($RestoreFrom -or $ApiProbe -or $PruneExpired -or $CaptureSecrets -or $CheckSecretsFrom) {
+            throw 'MailSnapshot requires a separate backup run.'
+        }
+        $step = 'capture and encrypt Stalwart snapshot'
+        $name = [DateTimeOffset]::UtcNow.ToString("'mail-'yyyyMMdd'T'HHmmssfff'Z'")
+        $directory = Join-Path $backupRoot.FullName "$name.partial"
+        [void] (New-Item -Path $directory -ItemType Directory)
+        $path = Join-Path $directory 'rocksdb.dpapi'
+        $snapshot = Invoke-BackupSsh 'mail-snapshot'
+        try {
+            $hash = Save-ProtectedBackup $path $snapshot
+            Set-Content -LiteralPath (Join-Path $directory 'sha256.txt') -Value $hash
+            $step = 'verify saved Stalwart snapshot'
+            $saved = Read-ProtectedBackup $path $hash
+            try {
+                if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($saved)) -cne
+                    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($snapshot))) {
+                    throw 'Saved snapshot did not match the Stalwart archive.'
+                }
+            }
+            finally { [Array]::Clear($saved) }
+        }
+        finally { [Array]::Clear($snapshot) }
+        $step = 'publish verified Stalwart snapshot'
+        [System.IO.Directory]::Move($directory, (Join-Path $backupRoot.FullName $name))
+        Write-Output "Verified $name."
+        exit 0
+    }
     $secretOperation = if ($MailSecrets) { 'mail-secrets' } else { 'secrets' }
     if ($CheckSecretsFrom) {
         $step = 'verify saved secrets'
@@ -306,7 +336,7 @@ try {
     Write-Output "Verified $name. PostgreSQL restore took $($check.restore_seconds) s."
 }
 catch {
-    if (-not ($RestoreFrom -or $CaptureSecrets -or $CheckSecretsFrom)) {
+    if (-not ($RestoreFrom -or $CaptureSecrets -or $CheckSecretsFrom -or $MailSnapshot)) {
         try { [void] (Invoke-BackupSsh 'status failure') } catch {}
     }
     # Remote failure details and exception data may contain production material.
