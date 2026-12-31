@@ -51,7 +51,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: blackbox
-          image: quay.io/prometheus/blackbox-exporter:v0.27.0@sha256:63ec596b02095ac6b09eb990d390a7a2eb21cc505f5a8f11dfc1eb796bb0aa23
+          image: quay.io/prometheus/blackbox-exporter:v0.30.0@sha256:c08ac4a5a4d9f8b915690eefbb317e826ab86f44f2a81e0115a7d49acf36cbc8
           args: [--config.file=/config/blackbox.yml]
           ports:
             - name: http
