@@ -57,7 +57,9 @@ export default function CategoryLibrary({items,onRefresh}:{items:Category[];onRe
   }
   return <details className="category-library">
     <summary>Категории · {items.length}</summary>
-    <p>Один список для кабинета и бота. Чем меньше число в поле «Порядок», тем выше категория в списке.</p>
+    <p>{archive
+      ? "Верните категорию из архива, чтобы снова выбирать её в кабинете и боте."
+      : "Уберите ненужную категорию из списка в кабинете и боте. Все прошлые операции с ней останутся в истории и отчётах."}</p>
     <div className="history-tools">
       {(["expense","income"] as const).map(type=><button key={type} className="ghost-button" aria-pressed={kind===type}
         disabled={busy} onClick={()=>{clear();setKind(type);setQuery("");}}>{type==="expense"?"Расходы":"Доходы"}</button>)}
@@ -73,7 +75,8 @@ export default function CategoryLibrary({items,onRefresh}:{items:Category[];onRe
       <label>Название<input required maxLength={100} name="name" defaultValue={draft?.name}/></label>
       <label>Значок<input name="icon" maxLength={32} placeholder="Например, 🛒" defaultValue={draft?.icon??""}/></label>
       <label>Цвет<input type="color" name="color" defaultValue={draft?.color??"#88d9bf"}/></label>
-      <label>Порядок<input name="order" type="number" min="-100000" max="100000" defaultValue={draft?.sort_order??0}/></label>
+      <label>Порядок<input name="order" type="number" min="-100000" max="100000" defaultValue={draft?.sort_order??0}/>
+        <small>Чем меньше число, тем выше категория в списке.</small></label>
       <label>Родительская категория<select name="parent" defaultValue={draft?.parent_id??""}>
         <option value="">Без группы</option>
         {items.filter(c=>c.type===kind && !c.parent_id && c.id!==draft?.id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
@@ -83,8 +86,11 @@ export default function CategoryLibrary({items,onRefresh}:{items:Category[];onRe
     </form>}
     {confirm && <div className="history-confirm">
       <span>{confirm==="defaults"?"Добавить 23 категории расходов и 11 категорий доходов? Совпадающие названия будут пропущены.":
-        archive?"Восстановить «"+confirm.name+"»?":"В архив «"+confirm.name+"»? Сначала перенесите или архивируйте подкатегории."}</span>
-      <button disabled={busy} className="ghost-button" onClick={()=>run("confirm")}>Подтвердить</button>
+        archive?"Восстановить «"+confirm.name+"»?":`Убрать «${confirm.name}» из списка? Прошлые операции сохранятся.`}</span>
+      {confirm!=="defaults" && !archive && items.some(row=>row.parent_id===confirm.id) &&
+        <span>Сначала перенесите или архивируйте подкатегории.</span>}
+      <button disabled={busy} className="ghost-button" onClick={()=>run("confirm")}>
+        {confirm==="defaults"?"Добавить":archive?"Восстановить":"В архив"}</button>
       <button disabled={busy} className="ghost-button" onClick={clear}>Отмена</button>
     </div>}
     {error&&<p role="alert">{error}</p>}{status&&<p role="status">{status}</p>}
@@ -92,7 +98,7 @@ export default function CategoryLibrary({items,onRefresh}:{items:Category[];onRe
     <div className="library-list">{visible.map(row=><div key={row.id}>
       <span style={{borderLeftColor:row.color??"#7894aa"}}>{row.icon} {row.parent_id && (archive??items).concat(items).find(c=>c.id===row.parent_id)?.name} {row.parent_id?" / ":""}{row.name}</span>
       {!archive&&<button className="ghost-button" disabled={busy} onClick={()=>{clear();setDraft(row);}}>Изменить</button>}
-      <button className="ghost-button" disabled={busy} onClick={()=>{clear();setConfirm(row);}}>{archive?"Вернуть":"В архив"}</button>
+      <button className="ghost-button" disabled={busy} onClick={()=>{clear();setConfirm(row);}}>{archive?"Вернуть":"Убрать из списка"}</button>
     </div>)}</div>
     {!visible.length&&<p>Нет подходящих категорий.</p>}
   </details>;

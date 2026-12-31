@@ -6,7 +6,8 @@ import CategoryLibrary,{categoryBody} from "./CategoryLibrary";
 it("requires a user action for defaults and does not render active content in a name",()=>{
   const text=renderToStaticMarkup(<CategoryLibrary items={[{id:2,type:"expense",name:"<script>"}]} onRefresh={vi.fn()}/>);
   expect(text).toContain("&lt;script&gt;");
-  expect(text).not.toContain("Подтвердить");
+  expect(text).toContain("Убрать из списка");
+  expect(text).not.toContain("Прошлые операции сохранятся.");
 });
 it("only submits category fields and keeps the original version",()=>{
   const data=new FormData();

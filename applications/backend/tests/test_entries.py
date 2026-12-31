@@ -54,7 +54,20 @@ async def test_entry(client, users, issue_token):
     assert await balance() == Decimal("10.85")
     assert (await client.post(path+"/restore?version=2", headers=a)).status_code == 200
     assert await balance() == Decimal("0.70")
+    history_before_archive = (await client.get("/transactions", headers=a)).json()
+    report_path = "/reports/period?period=all&details=true"
+    report = await client.get(report_path, headers=a)
+    assert report.is_success and report.json()["totals"]
     assert (await client.delete("/categories/"+str(category["category_id"]), headers=a)).is_success
+    assert (await client.get("/transactions", headers=a)).json() == history_before_archive
+    assert (await client.get(report_path, headers=a)).json() == report.json()
+    service = issue_token(azp="finops-bot", resource_access={"finops-api": {"roles": ["telegram-bot"]}})
+    bot = {"Authorization": "Bearer " + service, "X-Telegram-User-ID": str(users[0]["telegram_id"])}
+    for path, headers in (("/categories", a), ("/bot/categories", bot)):
+        active = await client.get(path + "?type=expense", headers=headers)
+        assert active.is_success and active.json() == []
+    archived = (await client.get("/categories?archived=true", headers=a)).json()
+    assert [row["id"] for row in archived] == [category["category_id"]]
     assert (await post(key(a), **category)).status_code == 404
     edit = dict(name="Old", version=1, icon="card", color="#123456", archived=True)
     assert (await client.put(f"/wallets/{wid}", headers=a, json=edit)).is_success
