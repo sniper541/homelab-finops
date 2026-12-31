@@ -41,8 +41,20 @@ multi-worker configuration must use Prometheus multiprocess collectors.
 Traefik's existing Prometheus endpoint covers edge traffic, so no additional
 Nginx exporter is installed.
 
-Five dashboards are provisioned in **FinOps Platform**. Platform Overview is home.
-Edit `build_dashboards.py`, regenerate JSON, and commit both:
+Дашборды распределены по папкам «Система», «FinOps» и «TeamCity». Домашний
+дашборд — обзор платформы. В «Системе» находятся VM, Kubernetes и шлюз
+Traefik с фильтром по сервисам. «FinOps» содержит API, веб, Telegram,
+PostgreSQL, резервное копирование и обезличенные журналы. «TeamCity»
+показывает готовность сервера, агента, PostgreSQL и BuildKit, потребление
+CPU/RAM и перезапуски. Панели подписаны по-русски.
+
+Панель шлюза охватывает маршруты Argo CD, Dacha, FinOps, Grafana,
+Site Scripts, Sniper Hub, Passwords и TeamCity по мере поступления трафика.
+Внутренние метрики TeamCity о сборках и очереди требуют отдельной
+учётной записи с разрешением View usage statistics.
+Исходные журналы CI не собираются, поскольку они могут содержать секреты.
+
+Edit `build_dashboards.py`, regenerate JSON, and commit both. When introducing folder mounts, confirm the three dashboard ConfigMaps in the observability application before checking Grafana rollout:
 
 ```sh
 python3 infrastructure/observability/build_dashboards.py
@@ -78,7 +90,8 @@ adding Loki/Alloy. Neither Loki nor Alloy is installed by this stage.
 
 ## Application logs
 
-Grafana Explore exposes the `FinOps Loki` datasource. Select the app and parse
+Дашборд «Диагностика API и Telegram» содержит ошибки API и события бота.
+Grafana Explore also exposes the `FinOps Loki` datasource. Select the app and parse
 the allowlisted JSON. For example, API errors can be found with this query.
 
 ```logql

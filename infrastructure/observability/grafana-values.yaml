@@ -59,13 +59,27 @@ extraSecretMounts:
     defaultMode: 0440
     readOnly: true
 extraVolumeMounts:
-  - name: platform-dashboards
+  - name: finops-dashboards
     mountPath: /var/lib/grafana/dashboards/finops
     readOnly: true
+  - name: system-dashboards
+    mountPath: /var/lib/grafana/dashboards/system
+    readOnly: true
+  - name: teamcity-dashboards
+    mountPath: /var/lib/grafana/dashboards/teamcity
+    readOnly: true
 extraVolumes:
-  - name: platform-dashboards
+  - name: finops-dashboards
     configMap:
       name: finops-grafana-dashboards
+      defaultMode: 0444
+  - name: system-dashboards
+    configMap:
+      name: finops-grafana-system
+      defaultMode: 0444
+  - name: teamcity-dashboards
+    configMap:
+      name: finops-grafana-teamcity
       defaultMode: 0444
 ingress:
   enabled: true
@@ -112,7 +126,7 @@ grafana.ini:
     default_theme: dark
     viewers_can_edit: false
   dashboards:
-    default_home_dashboard_path: /var/lib/grafana/dashboards/finops/platform-overview.json
+    default_home_dashboard_path: /var/lib/grafana/dashboards/system/platform-overview.json
   unified_alerting:
     enabled: false
   log:
@@ -145,12 +159,34 @@ dashboardProviders:
     providers:
       - name: finops
         orgId: 1
-        folder: FinOps Platform
+        folder: FinOps
         folderUid: finops-platform
         type: file
-        disableDeletion: false
+        disableDeletion: true
         editable: false
         allowUiUpdates: false
         updateIntervalSeconds: 30
         options:
           path: /var/lib/grafana/dashboards/finops
+      - name: system
+        orgId: 1
+        folder: Система
+        folderUid: finops-system
+        type: file
+        disableDeletion: true
+        editable: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/system
+      - name: teamcity
+        orgId: 1
+        folder: TeamCity
+        folderUid: finops-teamcity
+        type: file
+        disableDeletion: true
+        editable: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/teamcity
