@@ -35,6 +35,8 @@ for path in sorted((Path(__file__).parent / 'dashboards').glob('*.json')):
                     # have no endpoint series; never fabricate request traffic.
                     if 'finops_http_' in expr or ('histogram_quantile' in expr and rows):
                         print('IDLE HTTP:', path.stem, panel['title'])
+                    elif panel['type'] == 'table' and 'kube_pod_container_status_waiting_reason' in expr and not rows:
+                        print('NO STARTUP ERRORS:', path.stem, panel['title'])
                     else:
                         failures.append((path.stem, panel['title'], 'No finite samples'))
             except Exception as exc:
