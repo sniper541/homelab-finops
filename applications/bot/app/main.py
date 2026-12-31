@@ -318,6 +318,66 @@ async def quick_entry(update, context):
     return await prepare(update, context, kind, amount, hint, yesterday)
 
 
+async def expense_list(update, context):
+    message = update.message
+    lines = [(number, line) for number, line in enumerate(message.text.splitlines(), 1) if line.strip()]
+    if len(lines) > 50:
+        await show_screen(update, "В одном списке может быть до 50 расходов.")
+        raise ApplicationHandlerStop
+
+    items = []
+    for number, line in lines:
+        try:
+            kind, amount, category, yesterday = parse_quick(line)
+            if kind != "expense" or not category or yesterday:
+                raise ValueError
+        except ValueError:
+            await show_screen(update, f"Строка {number}: укажите сумму и категорию, например «500 бензин». Список не записан.")
+            raise ApplicationHandlerStop from None
+        items.append((number, amount, category))
+
+    uid = update.effective_user.id
+    try:
+        wallets = await api_request("GET", "/wallets", telegram_id=uid, params={"limit": 2})
+        categories = await api_request("GET", "/categories", telegram_id=uid, params={"type": "expense"})
+    except (httpx.HTTPError, RuntimeError):
+        await show_screen(update, "Не удалось получить счета и категории. Список не записан.")
+        raise ApplicationHandlerStop from None
+
+    if len(wallets) != 1:
+        await show_screen(update, "Для записи списка нужен один активный счёт. Список не записан.")
+        raise ApplicationHandlerStop
+
+    by_name = {}
+    for category in categories:
+        by_name.setdefault(category_name(category), []).append(category["id"])
+    aliases = {"бензин": "fuel", "еда": "food"}
+    occurred_at = (message.forward_origin or message).date.isoformat()
+    entries = []
+    for number, amount, name in items:
+        matches = by_name.get(name) or by_name.get(aliases.get(name), [])
+        if len(matches) != 1:
+            await show_screen(update, f"Строка {number}: укажите точное название активной категории. Список не записан.")
+            raise ApplicationHandlerStop
+        entries.append(dict(type="expense", wallet_id=wallets[0]["id"], category_id=matches[0],
+                            amount=amount, occurred_at=occurred_at))
+
+    try:
+        for attempt in range(2):
+            try:
+                result = await api_request("POST", "/entries/batch", telegram_id=uid,
+                                           update_id=update.update_id, json={"entries": entries})
+                break
+            except httpx.TransportError:
+                if attempt:
+                    raise
+    except (httpx.HTTPError, RuntimeError):
+        await show_screen(update, "Запись списка не подтверждена. Проверьте историю перед повторной отправкой.")
+    else:
+        await show_screen(update, f"✅ Расходов записано: {result['count']}.")
+    raise ApplicationHandlerStop
+
+
 async def receive_amount(update, context):
     kind = context.user_data["transaction_type"]
     if kind == "expense":
@@ -422,6 +482,10 @@ def expire(user_data, key, uid):
         asyncio.create_task(remove_draft(uid,key))
 
 
+def category_name(category):
+    return " ".join(category["name"].casefold().split())
+
+
 def category_choices(cats):
     return {c["id"]: f"{c.get('icon') or '▪️'} {c['name']}" for c in cats}
 
@@ -444,7 +508,7 @@ async def prepare(update, context, kind, amount, hint=None, yesterday=False):
         await update.message.reply_text("Черновик не создан. Нужны активный счёт и категория. Откройте /setup и повторите ввод.")
         return ConversationHandler.END
     choices = category_choices(cats)
-    matches = [c["id"] for c in cats if " ".join(c["name"].casefold().split()) == hint]
+    matches = [c["id"] for c in cats if category_name(c) == hint]
     data = dict(type=kind, amount=amount, occurred_at=when.isoformat())
     if len(matches) == 1:
         data["category_id"] = matches[0]
@@ -941,7 +1005,7 @@ async def help_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await acknowledge(update.callback_query)
     await show_screen(update,
         "FinOps · личные сообщения\n/income — доход\n/expense — расход\n"
-        "/reminders — платежи и лимиты\n/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
+        "/reminders — платежи и лимиты\n/categories — категории и архив\n/resume — продолжить черновик (10 минут)\n/transfer — перевод между счетами\n/setup — начать работу\n/plans — бюджеты и цели\n500 продукты или +200 премия\nСписок расходов: по одной строке на расход. Можно переслать из «Избранного».\n/balance — счета\n/history — последние операции\n/stats — общий отчёт\n"
         "/link — связать профиль бота с сайтом\n/recovery — сбросить пароль\n/settings — настройки\n/cancel — отмена ввода\n/menu — главное меню",
         more_menu(),
     )
@@ -990,6 +1054,11 @@ def build(worker):
 
     application.add_handler(TypeHandler(Update, private_chat_only), group=-2)
     application.add_handler(TypeHandler(Update, FloodGuard()), group=-1)
+
+    application.add_handler(MessageHandler(
+        filters.TEXT & ~filters.COMMAND & filters.Regex(r"^\s*[+-]?[0-9][^\r\n]*[\r\n]+\s*\S"),
+        expense_list,
+    ))
 
     transaction_handler = ConversationHandler(
         entry_points=[
