@@ -77,7 +77,7 @@ def variable(name, query):
             'current': {'text': 'All', 'value': '$__all'}}
 
 
-def dashboard(slug, title, description, specs, variables=()):
+def dashboard(slug, title, description, specs, variables=(), *, uid=None):
     panels = [{'id': 1, 'type': 'text', 'title': '', 'transparent': True,
                'gridPos': {'x': 0, 'y': 0, 'w': 24, 'h': 3},
                'options': {'mode': 'markdown', 'content': description}}]
@@ -143,7 +143,7 @@ def dashboard(slug, title, description, specs, variables=()):
         previous_height = height
     operational_dashboards = ('finops-application', 'postgresql', 'finops-logs')
     tags = ['finops', 'application' if slug in operational_dashboards else 'platform']
-    result = {'uid': 'finops-' + slug, 'title': title, 'description': description, 'tags': tags,
+    result = {'uid': uid or 'finops-' + slug, 'title': title, 'description': description, 'tags': tags,
               'timezone': 'browser', 'schemaVersion': 39, 'version': 1, 'editable': False, 'refresh': '30s',
               'time': {'from': 'now-1h', 'to': 'now'}, 'timepicker': {'refresh_intervals': ['30s', '1m', '5m']},
               'templating': {'list': list(variables)}, 'panels': panels,
@@ -329,7 +329,7 @@ def main():
               ('sum by(pod) (increase(kube_pod_container_status_restarts_total{namespace="teamcity"}[1h]))', '{{pod}}')),
         chart('Состояния Pod', 'short',
               ('sum by(phase) (kube_pod_status_phase{namespace="teamcity"})', '{{phase}}')),
-    ])
+    ], uid='finops-teamcity-overview')
 
 
 if __name__ == '__main__':

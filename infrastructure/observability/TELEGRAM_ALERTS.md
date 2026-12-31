@@ -73,3 +73,11 @@ After adoption, remove the opt-in label in Git and sync observability to
 disable the operational route. Keep the relay Secret in place for recovery
 until the owner authorizes its removal. Notifications render only the alert
 state and the allowlisted alert name.
+
+## Planned VM shutdown
+
+Prometheus and Alertmanager run on the VM. While it is powered off they
+cannot evaluate alerts or send Telegram notifications. The bot, API and
+PostgreSQL checks require ten continuous minutes of failure, giving services
+time to become ready after boot. Backup failure and freshness thresholds
+still apply when monitoring is running.
