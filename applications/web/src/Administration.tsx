@@ -103,7 +103,7 @@ export default function Administration(){
     if(!e.currentTarget.open){pending.current?.abort();wait(false);show("");setCounts(undefined);setAudit(undefined);setHealth(undefined);setNativeOwner(false);verify(undefined);fail(false)}
     else void request("session-check");
   }}>
-    <summary>Проверка привязки</summary>
+    <summary>Администрирование</summary>
     <p>Код относится к текущему профилю FinOps и связанному Telegram. Он не даёт прав доступа. Не отправляйте его в чат.</p>
     {code||counts||audit||health?<button type="button" className="ghost-button" onClick={()=>{show("");setCounts(undefined);setAudit(undefined);setHealth(undefined)}}>Скрыть</button>:<>
       <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("pair")}>Показать код пары</button>
@@ -114,7 +114,6 @@ export default function Administration(){
         fail(false);
           void logout(codeRequired).then(()=>window.location.replace("/native-login")).catch(()=>fail(true));
       }}>{codeRequired?"Войти с подтверждением MFA":"Повторно войти по паролю"}</button>
-      <button type="button" disabled={busy} className="ghost-button" onClick={()=>request("session-check")}>Проверить текущий вход</button>
       {verified!==undefined && <p role="status">{verified
         ?"Свежий вход подтверждён. Права доступа проверяются отдельно."
         :codeRequired?"Для административного доступа нужен свежий вход с паролем и одноразовым кодом."

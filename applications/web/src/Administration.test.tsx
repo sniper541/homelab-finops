@@ -6,7 +6,7 @@ it("hides admin actions and does not render a pair by default",()=>{
   const html=renderToStaticMarkup(<Administration/>);
   expect(html).toContain("Показать код пары");
   expect(html).toContain("Войти с подтверждением MFA");
-  expect(html).toContain("Проверить текущий вход");
+  expect(html).not.toContain("Проверить текущий вход");
   expect(html).not.toContain("Открыть сводку");
   expect(html).not.toContain("Открыть журнал аудита");
   expect(html).not.toContain("Открыть состояние интеграций");

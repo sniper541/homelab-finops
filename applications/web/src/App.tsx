@@ -1,20 +1,18 @@
 import {Announcement} from "./Controls";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ArrowRight,
   BarChart3,
   Plus,
-  Bot,
   CalendarDays,
-  Check,
   Clock3,
   LayoutDashboard,
   LockKeyhole,
   LogIn,
   LogOut,
   RefreshCcw,
-  ShieldCheck,
+  UserRound,
   Wallet
 } from "lucide-react";
 import AccountLink from "./AccountLink";
@@ -130,11 +128,11 @@ function Dashboard({
 
   const [selection,openHistory]=useState<Selection>();
   const accountCount = dashboard.holdings.reduce((n,h)=>n+h.accounts,0);
-  const operationCount = dashboard.transactions.length;
-  const activeCategories = useMemo(
-    () => dashboard.categories.filter((category) => category.is_active !== false).length,
-    [dashboard.categories]
-  );
+  const profileOpen = current === "#profile";
+  useLayoutEffect(() => {
+    if (profileOpen) document.getElementById("profile-heading")?.focus();
+    else document.getElementById(location.hash.slice(1))?.scrollIntoView();
+  }, [profileOpen]);
 
   const preference = useEntryGlass();
   const { effects } = preference;
@@ -176,13 +174,11 @@ function Dashboard({
               <CalendarDays aria-hidden="true" />
               Планы и лимиты
             </a>
+            <a href="#profile" aria-current={locationState("#profile")}>
+              <UserRound aria-hidden="true" />
+              Профиль
+            </a>
           </WorkspaceNavigation>
-
-          <div className="bot-card">
-            <Bot aria-hidden="true" />
-            <strong>Как добавить операцию</strong>
-            <span>Откройте «Счета» и выберите «Добавить операцию». Для этого нужен активный счёт.</span>
-          </div>
         </aside>
 
         <WorkspaceNavigation className="bottom-nav" label="Быстрые действия" current={current}
@@ -191,7 +187,8 @@ function Dashboard({
           <a href="#reports" aria-current={locationState("#reports")}><BarChart3 aria-hidden="true"/>Отчёт</a>
           <button type="button" onClick={()=>{
             const entry=document.getElementById("new-entry") as HTMLButtonElement|null;
-            if(entry && !entry.disabled)entry.click();
+            if (profileOpen) location.hash = "wallets";
+            else if(entry && !entry.disabled)entry.click();
             else if (location.hash === "#wallets") document.getElementById("wallets")?.scrollIntoView();
             else location.hash = "wallets";
           }}><Plus aria-hidden="true"/>Добавить</button>
@@ -200,7 +197,22 @@ function Dashboard({
           <a href="#plans-heading" aria-current={locationState("#plans-heading")}><CalendarDays aria-hidden="true"/>Планы</a>
         </WorkspaceNavigation>
       </div>
-      <section className="content" id="dashboard" data-glass-skip="">
+      {profileOpen ? <section className="content" id="profile" data-glass-skip="">
+        <header className="topbar workspace-header">
+          <div className="workspace-header-light" aria-hidden="true" />
+          <h1 id="profile-heading" tabIndex={-1}>Профиль FinOps</h1>
+          <div className="topbar__actions">
+            <a className="ghost-button" href="#dashboard"><LayoutDashboard aria-hidden="true" />Обзор</a>
+            <button className="ghost-button" type="button" onClick={onLogout}>
+              <LogOut aria-hidden="true" />Выйти
+            </button>
+          </div>
+        </header>
+        <ProfileSettings onRefresh={onRefresh} />
+        <PersonalData />
+        <GlassDetailSetting preference={preference} />
+      </section> : null}
+      <section className="content" id="dashboard" data-glass-skip="" hidden={profileOpen}>
         <header className="topbar workspace-header">
           <div className="workspace-header-light" aria-hidden="true" />
           <div>
@@ -210,15 +222,11 @@ function Dashboard({
 
           <div className="topbar__actions">
             {isMiniApp() && <MiniAppFullscreen />}
-            <a className="ghost-button" href="#wallets"><Wallet aria-hidden="true" />Счета</a>
+            <a className="ghost-button" href="#profile"><UserRound aria-hidden="true" />Профиль</a>
             <button className="primary-button" type="button" onClick={onRefresh} disabled={isLoading} aria-busy={isLoading} data-glass-host={effects ? "" : undefined}>
               {effects && <effects.ActionGlass />}
               <RefreshCcw aria-hidden="true" className={isLoading ? "is-spinning" : ""} />
               Обновить
-            </button>
-            <button className="ghost-button" type="button" onClick={onLogout}>
-              <LogOut aria-hidden="true" />
-              Выйти
             </button>
           </div>
         </header>
@@ -240,47 +248,7 @@ function Dashboard({
         <CategoryLibrary items={dashboard.categories} onRefresh={onRefresh}/>
         <CsvImport onRefresh={onRefresh}/>
         <Planning categories={dashboard.categories} refresh={dashboard} onRefresh={onRefresh}/>
-        <section className="dashboard-grid">
-
-          <HistoryPanel selection={selection} categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
-
-          <section className="panel">
-            <div className="panel__header">
-              <div>
-                <h2>Сводка</h2>
-              </div>
-              <ShieldCheck aria-hidden="true" />
-            </div>
-
-            <div className="report-list">
-              <div>
-                <span>Загружено операций</span>
-                <strong>{operationCount}</strong>
-              </div>
-              <div>
-                <span>Активных категорий</span>
-                <strong>{activeCategories}</strong>
-              </div>
-              <div>
-                <span>Операции в выборке</span>
-                <strong>
-                  <CalendarDays aria-hidden="true" />
-                  Последние 100
-                </strong>
-              </div>
-              <div className="report-list__ready">
-                <span>Защита аккаунта</span>
-                <strong>
-                  <Check aria-hidden="true" />
-                  Вход FinOps
-                </strong>
-              </div>
-            </div>
-          </section>
-        </section>
-        <PersonalData />
-        <ProfileSettings onRefresh={onRefresh} />
-        <GlassDetailSetting preference={preference} />
+        <HistoryPanel selection={selection} categories={dashboard.categories} transactions={dashboard.transactions} refreshing={isLoading} onRefresh={onRefresh} />
       </section>
     </main>
   );
