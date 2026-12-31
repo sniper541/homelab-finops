@@ -6,6 +6,7 @@ resources:
   - services.yaml
   - networkpolicy.yaml
   - alerts.yaml
+  - certificate.yaml
 configMapGenerator:
   - name: finops-mail-config
     files:
