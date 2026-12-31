@@ -1,15 +1,25 @@
 # FinOps Telegram alerts
 
 The production Alertmanager accepts opt-in AlertmanagerConfig resources in the
-`finops` namespace. There is no receiver enabled until the owner sets up a
-dedicated Telegram bot and opens its service chat. Store the token in a Secret
-named `finops-alertmanager-telegram`, key `bot-token`, and keep the numeric chat
-ID in the live AlertmanagerConfig. Supply both through a protected channel on the
-Linux server. Keep the token, chat ID and rendered configuration out of Git,
-terminal output and shared incident reports.
+`finops` namespace. The dedicated Cloudflare Worker runs
+[`telegram-alerts-worker.mjs`](telegram-alerts-worker.mjs). Deploy this module
+before enabling the receiver. Keep Worker invocation logging and tracing off.
 
-Start with this AlertmanagerConfig template. Apply it only after the owner has
-prepared the destination. Replace the illustrative numeric ID locally.
+Set `TELEGRAM_BOT_TOKEN` and `ALERTS_RELAY_SECRET` as Cloudflare Worker
+Secrets. Use a random relay secret of at least 32 bytes. Store the same relay
+secret in Kubernetes Secret `finops-alertmanager-relay`, key `bearer-token`.
+Keep credentials, chat IDs and Telegram updates out of Git and terminal output.
+
+To configure a new bot, the owner opens its private chat and sends `/start`.
+Before setting `TELEGRAM_CHAT_ID`, use an authenticated POST to `/setup-chat`
+from Linux. Save the response directly to a protected file. The endpoint
+returns a chat ID only when there is exactly one distinct private chat with
+`/start` in the pending updates. Confirm the destination with the owner before
+saving the ID as Worker Secret `TELEGRAM_CHAT_ID`. That disables `/setup-chat`.
+
+Apply the following live configuration after provisioning all secrets. The
+custom webhook payload requires Alertmanager 0.32 or newer. It sends only the
+status and alert name to Cloudflare.
 
 ```yaml
 apiVersion: monitoring.coreos.com/v1alpha1
@@ -35,14 +45,17 @@ spec:
         value: FinOpsDeliveryProbe
   receivers:
     - name: finops-telegram
-      telegramConfigs:
-        - botToken:
-            name: finops-alertmanager-telegram
-            key: bot-token
-          chatID: 0
-          parseMode: HTML
+      webhookConfigs:
+        - url: https://finops-alerts-telegram.sniper28-06-541.workers.dev/alerts
           sendResolved: true
-          message: 'FinOps {{ .Status }}: {{ .CommonLabels.alertname }}'
+          timeout: 12s
+          httpConfig:
+            followRedirects: false
+            authorization:
+              credentials:
+                name: finops-alertmanager-relay
+                key: bearer-token
+          payload: '{"status":"{{ .Status }}","alertname":{{ .CommonLabels.alertname | toJson }}}'
 ```
 
 Check that the operator loaded the receiver and its route without printing
@@ -51,14 +64,12 @@ via the internal Alertmanager v2 alerts API through a loopback port-forward.
 Use labels `namespace=finops` and `finops_notify=true`. Leave annotations and
 generator URL empty. Set an expiry two minutes ahead, wait for the firing
 message and let the alert expire. Verify one firing and one resolved
-notification, then update the route matcher to the following allowlist using
-`matchType: "=~"`.
+notification, then deploy the [operational route](resources/telegram-alerts.yaml)
+through the observability Argo CD application. Its allowlist must match the
+operational alert names in the Worker and the `finops_notify: "true"` rules.
 
-```text
-FinOpsBotUnavailable|FinOpsAPIUnavailable|FinOpsBackupFailed|FinOpsBackupCheckStale|FinOpsPostgreSQLDown
-```
-
-The test route can be disabled by removing the opt-in label from the live
-AlertmanagerConfig. Keep the token Secret in place for recovery until the
-owner authorizes its removal. Notifications render only the alert state and
-the allowlisted alert name.
+Disable the test route by removing its opt-in label before GitOps adoption.
+After adoption, remove the opt-in label in Git and sync observability to
+disable the operational route. Keep the relay Secret in place for recovery
+until the owner authorizes its removal. Notifications render only the alert
+state and the allowlisted alert name.
