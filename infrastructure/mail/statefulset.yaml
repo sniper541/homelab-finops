@@ -85,7 +85,7 @@ spec:
             defaultMode: 0440
         - name: temporary
           emptyDir:
-            sizeLimit: 64Mi
+            sizeLimit: 512Mi
   persistentVolumeClaimRetentionPolicy:
     whenDeleted: Retain
     whenScaled: Retain

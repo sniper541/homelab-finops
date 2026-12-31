@@ -8,7 +8,7 @@
 
 Публичный A для `mail.sniper541.com` разрешается и совпал с наблюдаемым исходящим IPv4. Linux получил SMTP-приветствие от трёх внешних MX. Нужны подтверждение статичности адреса, PTR у провайдера и проверка входящего TCP/25 с внешнего узла после проброса на Linux. MX, SPF и DMARC отсутствуют. Stalwart создал два DKIM-ключа, для RSA и Ed25519. Их открытые TXT-записи доступны в `Domain.dnsZoneFile`. Исходящий SMTP из почтового Pod пока закрыт политикой сети.
 
-Проверка HTTP-01 для публичного сертификата успешна. Let’s Encrypt дважды вернул `404 Certificate not found` на финализации. Cert-manager повторит запрос автоматически. Когда `Certificate/finops-mail` станет Ready, добавить в Stalwart сертификат из файлов `/etc/stalwart/tls/tls.crt` и `/etc/stalwart/tls/tls.key`, выполнить `Action/ReloadTlsCertificates` и проверить SMTP/IMAP с системным хранилищем доверия. При обновлении файлов повторить перезагрузку TLS и проверить новый срок действия. [Сертификаты Stalwart](https://stalw.art/docs/server/tls/certificates/) · [Повтор выпуска в cert-manager](https://cert-manager.io/docs/faq/#what-happens-if-issuance-fails-will-it-be-retried)
+Публичный сертификат Let’s Encrypt для `mail.sniper541.com` выпущен через HTTP-01 и подключён к Stalwart из `/etc/stalwart/tls/tls.crt` и `/etc/stalwart/tls/tls.key`. SMTP submission на 465 и IMAPS на 993 прошли проверку имени и цепочки системным хранилищем доверия 31.12.2026. Срок действия сертификата до 31.03.2027. При обновлении файлов выполни `Action/ReloadTlsCertificates` и проверь новый срок действия на обоих портах. [Сертификаты Stalwart](https://stalw.art/docs/server/tls/certificates/)
 
 ## Проверка восстановления
 
