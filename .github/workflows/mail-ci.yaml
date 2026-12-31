@@ -1,0 +1,42 @@
+name: Mail CI
+
+on:
+  pull_request:
+    paths:
+      - infrastructure/mail/**
+      - infrastructure/argocd/finops-mail.yaml
+      - .github/workflows/mail-ci.yaml
+  push:
+    branches:
+      - main
+    paths:
+      - infrastructure/mail/**
+      - infrastructure/argocd/finops-mail.yaml
+      - .github/workflows/mail-ci.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Render mail manifests and read pinned image
+        id: mail
+        shell: bash
+        run: |
+          kubectl kustomize infrastructure/mail > "$RUNNER_TEMP/finops-mail.yaml"
+          image="$(sed -n 's/^ *image: //p' "$RUNNER_TEMP/finops-mail.yaml")"
+          [[ "$image" =~ ^docker\.io/stalwartlabs/stalwart:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - name: Scan the pinned image
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: v0.74.0
+          scan-type: image
+          image-ref: ${{ steps.mail.outputs.image }}
+          format: table
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
