@@ -263,6 +263,7 @@ export default function App() {
   const [miniClosed, setMiniClosed] = useState(false);
   const mini = isMiniApp();
   const epoch = useRef(0);
+  const refreshing = useRef(false);
   const [recovery] = useState(() => /^#recover=([A-Za-z0-9_=-]{1,512})$/.exec(location.hash)?.[1]);
   useLayoutEffect(() => {
     if (recovery) window.history.replaceState(window.history.state, "", location.pathname + location.search);
@@ -273,15 +274,23 @@ export default function App() {
     setIsAuthenticated(true);
   }, []);
 
-  async function refreshDashboard() {
+  const refreshDashboard = useCallback(async (background = false) => {
+    if (background && refreshing.current) return;
     const request = ++epoch.current;
-    setIsLoading(true);
-    setMessage("");
+    refreshing.current = true;
+    if (!background) {
+      setIsLoading(true);
+      setMessage("");
+    }
     try {
       const nextDashboard = await getDashboardData();
-      if (request === epoch.current) setDashboard(nextDashboard);
+      if (request !== epoch.current) return;
+      setDashboard(previous =>
+        background && JSON.stringify(previous) === JSON.stringify(nextDashboard) ? previous : nextDashboard
+      );
     } catch (error) {
       if (request !== epoch.current) return;
+      if (background && !(error instanceof AuthenticationError)) return;
       setDashboard(defaultState);
       setMessage(error instanceof Error ? error.message : "Не удалось загрузить данные.");
       if (error instanceof MissingProfile && !mini) setMissing(true);
@@ -290,9 +299,12 @@ export default function App() {
         if (mini) setMiniClosed(true);
       }
     } finally {
-      if (request === epoch.current) setIsLoading(false);
+      if (request === epoch.current) {
+        refreshing.current = false;
+        setIsLoading(false);
+      }
     }
-  }
+  }, [mini]);
 
   async function handleLogout() {
     try {
@@ -303,6 +315,7 @@ export default function App() {
         await logout();
       }
       epoch.current++;
+      refreshing.current = false;
       setIsLoading(false);
       setIsAuthenticated(false);
       setMissing(false);
@@ -313,20 +326,26 @@ export default function App() {
 
   useEffect(() => {
     if (isAuthenticated) void refreshDashboard();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, refreshDashboard]);
 
   useEffect(() => {
-    const app = mini && isAuthenticated ? telegramApp() : undefined;
-    if (!app) return;
-    const refresh = () => { void refreshDashboard(); };
-    if (app.isVersionAtLeast?.("8.0")) {
-      app.onEvent("activated", refresh);
-      return () => app.offEvent("activated", refresh);
-    }
-    const onVisible = () => { if (!document.hidden) refresh(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [mini, isAuthenticated]);
+    if (!isAuthenticated || missing) return;
+    const app = mini ? telegramApp() : undefined;
+    const refreshWhenVisible = () => {
+      if (!document.hidden) void refreshDashboard(true);
+    };
+    const timer = window.setInterval(refreshWhenVisible, 60_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    const supportsActivation = app?.isVersionAtLeast?.("8.0");
+    if (supportsActivation) app?.onEvent("activated", refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
+      if (supportsActivation) app?.offEvent("activated", refreshWhenVisible);
+    };
+  }, [mini, isAuthenticated, missing, refreshDashboard]);
 
   if (recovery) return <PasswordRecovery token={recovery} />;
   if (!isAuthenticated) return mini ? <MiniAppEntry onSignedIn={acceptNativeSession} closed={miniClosed} /> :
@@ -346,7 +365,7 @@ export default function App() {
         dashboard={dashboard}
         isLoading={isLoading}
         onLogout={handleLogout}
-        onRefresh={refreshDashboard}
+        onRefresh={() => { void refreshDashboard(); }}
       />
     </>
   );
