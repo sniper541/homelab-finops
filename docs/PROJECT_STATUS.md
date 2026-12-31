@@ -1,6 +1,8 @@
 # Текущее состояние Homelab FinOps
 
-## Текущий этап — [32A · Вход и восстановление доступа через Telegram](ROADMAP_DETAILS.md#stage-32a). [Закрытый RC этапа 32 принят](RELEASE_READINESS.md#проверка-закрытого-rc-31122026). [29 · Наблюдаемость завершён](ROADMAP_ARCHIVE.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
+Текущая очередь — MoneyOK (32B), резервное копирование на Windows-хосте (32C), Grafana и TeamCity (32D). Следующий шаг — проверить импорт полного экспорта в изоляции и сверить предпросмотр в кабинете. LLM остаётся после этих этапов. [План](ROADMAP.md#32b-импорт-истории-из-moneyok)
+
+## Ожидает приёмки — [32A · Вход и восстановление доступа через Telegram](ROADMAP_DETAILS.md#stage-32a). [Закрытый RC этапа 32 принят](RELEASE_READINESS.md#проверка-закрытого-rc-31122026). [29 · Наблюдаемость завершён](ROADMAP_ARCHIVE.md#stage-29). [28 · Backup и Disaster Recovery завершён](ROADMAP_ARCHIVE.md#stage-28). [27F · Общие данные проверены](ROADMAP_ARCHIVE.md#stage-27f). [27E · Telegram Mini App принят](ROADMAP_ARCHIVE.md#stage-27e) на Android и iOS. [27D](ROADMAP_ARCHIVE.md#stage-27d) развёрнут. [27C · Liquid Glass принят](ROADMAP_ARCHIVE.md#stage-27c).
 
 Этап 28. На E: работает ежедневная копия PostgreSQL, Grafana и GitOps с автоматической проверкой и удержанием поколений. Согласованные Kubernetes Secrets сохранены отдельно под DPAPI. Из копии проверены готовность API за 6 с и Grafana SQLite за 2 с. [Порядок восстановления](BACKUP_RESTORE.md).
 

@@ -63,3 +63,47 @@ async def test_batch_limit_and_expired_receipt(client,users,issue_token):
     result=await client.post(path+"confirm",headers=h,json=dict(data,receipt=result.json()["receipt"],confirm=True))
     assert result.json()["count"]==100
     assert (await client.get("/reports/summary",headers=h)).json()["expense"]==1
+
+
+async def test_moneyok_history(client,users,issue_token):
+    from app.database import get_connection
+
+    a,b=[{"Authorization":"Bearer "+issue_token(u["sub"])} for u in users]
+    wallet=(await client.post("/wallets",headers={**a,"Idempotency-Key":str(uuid4())},
+                              json={"name":"Cash","kind":"cash","currency":"RUB"})).json()["id"]
+    header='"Дата"\t"Сумма"\t"Валюта"\t"Счет"\t"Статья"\t"Группа статей"\t"Комментарий"'
+    expense='"2021.12.01"\t"-2,50"\t""\t"Cash"\t"Кафе"\t""\t"Чай"'
+    income='"2026.12.31"\t"30"\t"RUB"\t"Cash"\t"Работа"\t""\t""'
+    empty='""\t""\t""\t""\t""\t""\t""'
+    data=dict(wallet_id=wallet,csv="\ufeff"+"\ufeff\r\n".join([header,empty,income,*[expense]*5922]))
+
+    async def preview(headers,body):
+        return await client.post("/imports/csv/preview",headers=headers,json=body)
+
+    assert (await preview(b,data)).status_code==404
+    wrong=await preview(a,{**data,"csv":data["csv"].replace('"RUB"','"USD"')})
+    assert wrong.status_code==422 and wrong.json()["detail"]["reason"]=="currency_mismatch"
+    result=await preview(a,data)
+    assert result.status_code==200
+    view=result.json()
+    assert view["count"]==5923 and len(view["rows"])==100 and view["new_categories"]==2
+    assert (view["from_date"],view["to_date"])==("2021-12-01","2026-12-31")
+    assert view["expense"]=="14805.00" and view["income"]=="30.00"
+    assert (await client.get("/categories",headers=a)).json()==[]
+    assert (await client.get("/transactions",headers=a)).json()==[]
+
+    approval={**data,"receipt":view["receipt"],"confirm":True}
+    result=await client.post("/imports/csv/confirm",headers=a,json=approval)
+    assert result.status_code==200 and result.json()=={"count":5923,"replayed":False}
+    result=await client.post("/imports/csv/confirm",headers=a,json=approval)
+    assert result.status_code==200 and result.json()=={"count":5923,"replayed":True}
+    assert (await preview(a,data)).status_code==409
+    categories=(await client.get("/categories",headers=a)).json()
+    assert {(c["type"],c["name"]) for c in categories}=={("expense","Кафе"),("income","Работа")}
+    with get_connection() as db:
+        records=db.execute("""SELECT count(*) AS n,min(occurred_at) AS first,max(occurred_at) AS last
+                              FROM transactions WHERE user_id=%s AND source='import'""",
+                           (users[0]["id"],)).fetchone()
+    assert records[0]==5923
+    assert records[1].date().isoformat()=="2021-12-01"
+    assert records[2].date().isoformat()=="2026-12-31"
