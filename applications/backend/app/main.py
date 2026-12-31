@@ -26,7 +26,7 @@ from app.drafts import router as drafts_router
 from app.link import router as link_router
 from app.native_enrollment import router as native_enrollment_router
 from app.miniapp import router as miniapp_router
-from app.native_login import router as native_login_router
+from app.native_login import recovery_bot_router, router as native_login_router
 from app.native_mfa import router as native_mfa_router
 from app.personal import router as personal_router
 from app.metrics import HTTPMetrics, metrics_lifespan
@@ -44,6 +44,7 @@ app.include_router(link_router)
 app.include_router(native_enrollment_router)
 app.include_router(native_mfa_router)
 app.include_router(native_login_router)
+app.include_router(recovery_bot_router)
 app.include_router(miniapp_router)
 app.include_router(administration_router)
 app.include_router(controls_router)

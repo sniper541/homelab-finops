@@ -18,6 +18,7 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       : ""
   );
   const [telegramEnabled, setTelegramEnabled] = useState(false);
+  const [recoveryEnabled, setRecoveryEnabled] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [help, setHelp] = useState<"telegram" | "register" | "recovery" | null>(null);
 
@@ -31,9 +32,10 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
         if (response.status === 401) {
           const policy = await nativeRequest("policy", { signal: controller.signal });
           if (policy.ok) {
-            const { telegram_enabled } = await policy.json();
+            const { telegram_enabled, telegram_recovery_enabled } = await policy.json();
             if (controller.signal.aborted) return;
             setTelegramEnabled(telegram_enabled === true);
+            setRecoveryEnabled(telegram_recovery_enabled === true);
           }
           setAvailable(true);
         }
@@ -162,7 +164,9 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
           <div className="native-login-help" role="status">
             {help === "telegram" && "Вход через Telegram пока недоступен. Войдите по электронной почте и паролю FinOps."}
             {help === "register" && "Регистрация через сайт пока закрыта."}
-            {help === "recovery" && "Восстановление пароля по электронной почте пока недоступно. Обратитесь к администратору FinOps."}
+            {help === "recovery" && (recoveryEnabled
+              ? <>Для связанного профиля <a href="https://t.me/sniper541_finops_bot?start=recovery">получите ссылку в Telegram</a>.</>
+              : "Восстановление пароля пока недоступно.")}
           </div>
         </>}
       </section>
@@ -172,4 +176,51 @@ export default function NativeLogin({ onSignedIn }: { onSignedIn: () => void }) 
       <GlassDetailSetting preference={preference} />
     </footer>
   </main>;
+}
+
+export function PasswordRecovery({ token }: { token: string }) {
+  const [pending, setPending] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const values = new FormData(event.currentTarget);
+    const password = values.get("password");
+    if (password !== values.get("confirmation")) {
+      setError("Пароли должны совпадать.");
+      return;
+    }
+    setError("");
+    setPending(true);
+    try {
+      const response = await nativeRequest("password-recovery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, password }),
+      });
+      if (response.status === 204) setDone(true);
+      else if (response.status === 409) setError("Запросите новую ссылку в Telegram.");
+      else if (response.status === 422) setError("Пароль должен содержать не менее 15 символов и занимать до 1024 байт.");
+      else setError("Не удалось обновить пароль. Попробуйте ещё раз.");
+    } catch {
+      setError("Не удалось подключиться к FinOps. Попробуйте ещё раз.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <main className="link-page"><article aria-busy={pending}>
+    <h1>{done ? "Пароль обновлён" : "Новый пароль FinOps"}</h1>
+    {error && <p role="alert">{error}</p>}
+    {!done && <form onSubmit={submit}>
+      <fieldset className="auth-form native-login-fields" disabled={pending}>
+        <label>Новый пароль<input name="password" type="password" autoComplete="new-password" minLength={15} maxLength={1024} required /></label>
+        <label>Повторите пароль<input name="confirmation" type="password" autoComplete="new-password" minLength={15} maxLength={1024} required /></label>
+        <button type="submit">{pending ? "Сохраняем…" : "Сохранить пароль"}</button>
+      </fieldset>
+    </form>}
+    <a href="/">Вернуться ко входу</a>
+  </article></main>;
 }

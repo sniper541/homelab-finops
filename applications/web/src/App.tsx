@@ -28,7 +28,7 @@ import ProfileSettings from "./ProfileSettings";
 import CategoryLibrary from "./CategoryLibrary";
 import Planning from "./Planning";
 import CsvImport from "./CsvImport";
-import NativeLogin from "./NativeLogin";
+import NativeLogin, { PasswordRecovery } from "./NativeLogin";
 import { MiniAppEntry, MiniAppFullscreen } from "./MiniAppEntry";
 import { isMiniApp, logoutMiniApp, telegramApp } from "./miniApp";
 import { GlassDetailSetting, useEntryGlass } from "./EntryGlass";
@@ -295,6 +295,10 @@ export default function App() {
   const [miniClosed, setMiniClosed] = useState(false);
   const mini = isMiniApp();
   const epoch = useRef(0);
+  const [recovery] = useState(() => /^#recover=([A-Za-z0-9_=-]{1,512})$/.exec(location.hash)?.[1]);
+  useLayoutEffect(() => {
+    if (recovery) window.history.replaceState(window.history.state, "", location.pathname + location.search);
+  }, [recovery]);
 
   const acceptNativeSession = useCallback(() => {
     setMessage("");
@@ -356,6 +360,7 @@ export default function App() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [mini, isAuthenticated]);
 
+  if (recovery) return <PasswordRecovery token={recovery} />;
   if (!isAuthenticated) return mini ? <MiniAppEntry onSignedIn={acceptNativeSession} closed={miniClosed} /> :
     <NativeLogin onSignedIn={acceptNativeSession} />;
   if (missing) return <main className="link-page"><article>
