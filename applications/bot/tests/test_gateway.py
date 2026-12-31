@@ -82,8 +82,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             button = main.main_menu().inline_keyboard[-1][0]
             self.assertIsNone(button.url)
             self.assertEqual(button.web_app.url, f"{main.WEB_URL}/miniapp")
-            browser_link = main.more_menu().inline_keyboard[-2][0]
-            self.assertEqual(browser_link.url, f"{main.WEB_URL}/")
+            self.assertFalse(any(key.url for row in main.more_menu().inline_keyboard for key in row))
 
     async def test_private_start_and_callback(self):
         m={**self.msg,"text":"/start","entities":[{"type":"bot_command","offset":0,"length":6}]}
@@ -117,7 +116,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             calls = self.calls[offset:]
             self.assertEqual([x.url.path for x in calls], ["/answerCallbackQuery", *expected])
             fields = parse_qs(calls[-1].content.decode())
-            self.assertIn("USD · Доходы 10.00 · Расходы 2.00", fields["text"][0])
+            self.assertIn("Доходы 10 USD · Расходы 2 USD", fields["text"][0])
             if expected[-1] == "/sendMessage":
                 self.assertEqual(fields["protect_content"], ["true"])
         for request in api.await_args_list:

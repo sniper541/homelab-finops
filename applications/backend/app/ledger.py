@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from psycopg.errors import UniqueViolation
+from psycopg.errors import ForeignKeyViolation, UniqueViolation
 from psycopg.rows import dict_row
 
 from app.currencies import CURRENCY_MINOR_UNITS, Currency, rate_cache, rounded, valuation
@@ -82,7 +82,7 @@ def once(cur, uid, action, key, payload, create, *, legacy_defaults=None):
     return {"id": rid}
 
 
-def ledger_router(identity):
+def ledger_router(identity, *, allow_wallet_delete=False):
     router = APIRouter(tags=["Ledger"])
 
     def wallet_totals(cur, uid):
@@ -173,6 +173,27 @@ def ledger_router(identity):
                 """, (payload.name,payload.icon,payload.color,payload.archived,uid,wallet_id)).fetchone()
             except UniqueViolation:
                 raise HTTPException(409, "Active wallet name already in use") from None
+
+    def delete_wallet(wallet_id: int, version: int = Query(ge=1), user=Depends(identity)):
+        uid = user["id"]
+        with get_connection() as db, scoped(db, uid) as cur:
+            row = cur.execute("""
+                SELECT version,opening_balance FROM wallets WHERE user_id=%s AND id=%s FOR UPDATE
+            """, (uid, wallet_id)).fetchone()
+            if not row:
+                raise HTTPException(404, "Wallet not found")
+            if row["version"] != version:
+                raise HTTPException(409, "Wallet changed, reload it")
+            if row["opening_balance"] != 0:
+                raise HTTPException(409, "Wallet is in use")
+            try:
+                cur.execute("DELETE FROM wallets WHERE user_id=%s AND id=%s", (uid, wallet_id))
+            except ForeignKeyViolation:
+                raise HTTPException(409, "Wallet is in use") from None
+        return {"deleted": True}
+
+    if allow_wallet_delete:
+        router.add_api_route("/wallets/{wallet_id}", delete_wallet, methods=["DELETE"])
 
     @router.post("/transfers")
     def transfer(payload: Move, key: Key, user=Depends(identity)):

@@ -92,7 +92,7 @@ class LedgerCommandTests(unittest.IsolatedAsyncioTestCase):
             await main.balance(update, None)
         api.assert_awaited_once_with("GET","/wallets",telegram_id=123,params={"after":0,"limit":9})
         call = message.reply_text.call_args
-        self.assertEqual(call.args[0].count("-1 234,01 RUB"),8)
+        self.assertEqual(call.args[0].count("-1 234,01₽"),8)
         self.assertEqual(call.kwargs["reply_markup"].inline_keyboard[0][0].callback_data,"balance:8")
 
     async def test_command_direction(self):
@@ -120,3 +120,57 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("543210", call.args[0])
         self.assertNotIn("999999", call.args[0])
         self.assertTrue(call.kwargs["protect_content"])
+
+
+class QuickExpenseTests(unittest.IsolatedAsyncioTestCase):
+    async def test_complete_text_expense_writes_once_without_confirmation(self):
+        message = AsyncMock()
+        message.text = "500 fuel"
+        update = SimpleNamespace(callback_query=None, message=message, effective_message=message,
+                                 effective_user=SimpleNamespace(id=1), update_id=88)
+        context = SimpleNamespace(user_data={})
+        wallet = dict(id=3, name="Карта", balance="1500.00", currency="RUB")
+        category = dict(id=5, name="Fuel", icon="⛽")
+        with patch.object(main, "api_request", AsyncMock(side_effect=[
+            [wallet], [category], {"ok": True}, {"valid": True}, {"id": 9}, [wallet]
+        ])) as api:
+            self.assertEqual(await main.quick_entry(update, context), main.ConversationHandler.END)
+        entries = [call for call in api.await_args_list if call.args == ("POST", "/entries")]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].kwargs["update_id"], 88)
+        self.assertEqual(entries[0].kwargs["json"]["category_id"], 5)
+        self.assertEqual(entries[0].kwargs["json"]["wallet_id"], 3)
+        self.assertIn("500₽", message.reply_text.call_args.args[0])
+        self.assertNotIn("Подтвердить", str(message.reply_text.call_args))
+        self.assertNotIn("draft", context.user_data)
+
+    async def test_amount_alone_shows_category_before_wallet(self):
+        message = AsyncMock()
+        message.text = "500"
+        update = SimpleNamespace(callback_query=None, message=message, effective_message=message,
+                                 effective_user=SimpleNamespace(id=1), update_id=89)
+        context = SimpleNamespace(user_data={})
+        wallets = [dict(id=i, name=f"Счёт {i}", currency="RUB") for i in [3, 4]]
+        category = dict(id=5, name="Fuel", icon="⛽")
+        with patch.object(main, "api_request", AsyncMock(side_effect=[
+            wallets, [category], {"ok": True}
+        ])) as api:
+            self.assertEqual(await main.quick_entry(update, context), main.CATEGORY)
+        self.assertEqual(api.await_count, 3)
+        markup = message.reply_text.call_args.kwargs["reply_markup"]
+        button = markup.inline_keyboard[0][0]
+        self.assertEqual(button.text, "⛽ Fuel")
+        with patch.object(main, "api_request", AsyncMock(side_effect=[
+            {"ok": True}, {"ok": True}, {"valid": True}, {"id": 9}, [dict(wallets[0], balance="0.00")]
+        ])) as api:
+            update.callback_query = SimpleNamespace(data=button.callback_data, answer=AsyncMock())
+            self.assertEqual(await main.choose(update, context), main.WALLET)
+            wallet_button = message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard[0][0]
+            update.callback_query.data = wallet_button.callback_data
+            self.assertEqual(await main.choose(update, context), main.ConversationHandler.END)
+        self.assertEqual(sum(call.args == ("POST", "/entries") for call in api.await_args_list), 1)
+
+    def test_receipt_currency_format(self):
+        self.assertEqual(main.money_text("500.00", "RUB"), "500₽")
+        self.assertEqual(main.money_text("-0.50", "RUB"), "-0,50₽")
+        self.assertEqual(main.money_text("1234.10", "USD"), "1 234,10 USD")

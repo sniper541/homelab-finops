@@ -593,7 +593,7 @@ def bot_summary(user: dict = Depends(get_bot_user)):
     return report_summary(current_user=user)
 
 
-app.include_router(ledger_router(get_current_user))
+app.include_router(ledger_router(get_current_user, allow_wallet_delete=True))
 bot.include_router(ledger_router(get_bot_user))
 app.include_router(period_router(get_current_user, downloads=True))
 bot.include_router(period_router(get_bot_user))
