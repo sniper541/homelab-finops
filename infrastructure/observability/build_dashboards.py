@@ -141,7 +141,9 @@ def dashboard(slug, title, description, specs, variables=()):
         panels.append(panel)
         x += width
         previous_height = height
-    result = {'uid': 'finops-' + slug, 'title': title, 'description': description, 'tags': ['finops', 'platform'],
+    operational_dashboards = ('finops-application', 'postgresql', 'finops-logs')
+    tags = ['finops', 'application' if slug in operational_dashboards else 'platform']
+    result = {'uid': 'finops-' + slug, 'title': title, 'description': description, 'tags': tags,
               'timezone': 'browser', 'schemaVersion': 39, 'version': 1, 'editable': False, 'refresh': '30s',
               'time': {'from': 'now-1h', 'to': 'now'}, 'timepicker': {'refresh_intervals': ['30s', '1m', '5m']},
               'templating': {'list': list(variables)}, 'panels': panels,
