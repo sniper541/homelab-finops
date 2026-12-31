@@ -132,16 +132,22 @@ else:
       printf 'api-ok\n'
     fi
     ;;
-  secrets)
+  secrets | mail-secrets)
     {
-      production get secret finops-api-owner-pin finops-api-postgres-credentials finops-native-auth \
-        finops-telegram-login finops-bot-credentials postgres-secret -o json
-      kubectl --kubeconfig="$HOME/.kube/config" -n monitoring get secret finops-grafana-credentials \
-        finops-postgres-exporter-credentials -o json
+      if [[ "$1" == mail-secrets ]]; then
+        kubectl --kubeconfig="$HOME/.kube/config" -n finops-mail get secret \
+          finops-mail-administrator finops-mail-submission finops-mail-postmaster \
+          finops-mail-bootstrap finops-mail-backup-key -o json
+      else
+        production get secret finops-api-owner-pin finops-api-postgres-credentials finops-native-auth \
+          finops-telegram-login finops-bot-credentials postgres-secret -o json
+        kubectl --kubeconfig="$HOME/.kube/config" -n monitoring get secret finops-grafana-credentials \
+          finops-postgres-exporter-credentials -o json
+      fi
     } | jq -sc '{apiVersion:"v1",kind:"List",items: [.[].items[] |
       {apiVersion,kind,metadata:{name:.metadata.name,namespace:.metadata.namespace},type,data}]}'
     ;;
-  verify-secrets)
+  verify-secrets | verify-mail-secrets)
     docker run --rm -i --pull=never --network none --read-only --log-driver none --cap-drop ALL \
       --security-opt no-new-privileges --user 10001:10001 --memory=64m \
       --tmpfs /scratch:rw,nosuid,nodev,noexec,size=4m,mode=1777 \
@@ -163,6 +169,12 @@ expected = {
     ("finops", "postgres-secret"): {"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"},
     ("monitoring", "finops-grafana-credentials"): {"secret-key"},
     ("monitoring", "finops-postgres-exporter-credentials"): set(),
+} if sys.argv[1] == "verify-secrets" else {
+    ("finops-mail", "finops-mail-administrator"): {"password"},
+    ("finops-mail", "finops-mail-submission"): {"password"},
+    ("finops-mail", "finops-mail-postmaster"): {"password"},
+    ("finops-mail", "finops-mail-bootstrap"): {"recovery-admin"},
+    ("finops-mail", "finops-mail-backup-key"): {"key"},
 }
 try:
     payload = sys.stdin.buffer.read(1048577)
@@ -197,7 +209,7 @@ try:
 except Exception:
     sys.exit(1)
 print("secrets-ok")
-'
+' "$1"
     ;;
   status)
     case "$2" in
