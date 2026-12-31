@@ -26,13 +26,6 @@ spec:
         - name: stalwart
           image: docker.io/stalwartlabs/stalwart:v1.4.0@sha256:268bd7156574885e3ef61bda9875a3cf264210461a006930543af978854c1353
           imagePullPolicy: IfNotPresent
-          env:
-            - name: STALWART_RECOVERY_ADMIN
-              valueFrom:
-                secretKeyRef:
-                  name: finops-mail-bootstrap
-                  key: recovery-admin
-                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

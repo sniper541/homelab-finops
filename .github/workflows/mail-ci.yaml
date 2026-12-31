@@ -27,8 +27,11 @@ jobs:
         shell: bash
         run: |
           kubectl kustomize infrastructure/mail > "$RUNNER_TEMP/finops-mail.yaml"
-          image="$(sed -n 's/^ *image: //p' "$RUNNER_TEMP/finops-mail.yaml")"
-          [[ "$image" =~ ^docker\.io/stalwartlabs/stalwart:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]
+          image="$(sed -nE 's/^[[:space:]]*(- )?image:[[:space:]]+//p' "$RUNNER_TEMP/finops-mail.yaml")"
+          if ! [[ "$image" =~ ^docker\.io/stalwartlabs/stalwart:v[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Expected one digest-pinned Stalwart image in the rendered manifests"
+            exit 1
+          fi
           echo "image=$image" >> "$GITHUB_OUTPUT"
       - name: Scan the pinned image
         uses: aquasecurity/trivy-action@v0.36.0
