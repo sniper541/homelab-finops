@@ -150,9 +150,9 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
 
         await dispatch(1,"/start")
         assert "Текущий месяц" in replies[-1]
-        assert {"add_income", "add_expense", "transfer", "balance:0", "period:month", "transactions"} <= set(buttons)
+        assert {"add_expense", "balance:0", "transactions", "nav:more"} == set(filter(None, buttons))
         await dispatch(88, "nav:more", True)
-        assert {"plans", "reminders:0", "settings", "nav:home"} <= set(buttons)
+        assert {"add_income", "transfer", "period:month", "plans", "reminders:0", "settings", "nav:home"} <= set(buttons)
         await dispatch(89, "nav:home", True)
         assert "Текущий месяц" in replies[-1]
 
@@ -176,19 +176,23 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
             cat = (await client.post("/categories",headers=owner,json={"type":kind,"name":kind})).json()
             await dispatch(i,"add_"+kind,True)
             await dispatch(i+1,money)
-            await dispatch(i+2,next(b for b in buttons if b.startswith("category:") and b.endswith(":"+str(cat["id"]))),True)
+            category_button = next(b for b in buttons if b.startswith("category:") and b.endswith(":"+str(cat["id"])))
+            before = len((await client.get("/transactions", headers=owner)).json())
+            assert before == (0 if kind == "income" else 1)
+            await dispatch(i+2, category_button, True)
             if kind == "income":
                 await dispatch(i+3, next(b for b in buttons if b.startswith("skip_note:")), True)
+                assert "Подтвердить" in replies[-1]
+                assert len((await client.get("/transactions", headers=owner)).json()) == before
+                final = next(b for b in buttons if b.startswith("save:"))
+                await dispatch(i+4, final, True)
             else:
-                await dispatch(i+3, "-")
-            assert "Подтвердить" in replies[-1]
-            before=len((await client.get("/transactions",headers=owner)).json())
-            assert before==(0 if kind=="income" else 1)
-            final=next(b for b in buttons if b.startswith("save:"))
-            await dispatch(i+4,final,True)
+                final = category_button
+                assert "4,55₽" in replies[-1]
+                assert not any(b.startswith("save:") for b in buttons)
             assert "добавлен" in replies[-1]
-            await dispatch(i+40,final,True)
-            assert len((await client.get("/transactions",headers=owner)).json())==before+1
+            await dispatch(i+40, final, True)
+            assert len((await client.get("/transactions", headers=owner)).json()) == before + 1
         await dispatch(10,"report",True)
         assert "11.22" in replies[-1]
         await dispatch(11,"transactions",True)
@@ -210,9 +214,9 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
         assert "2024-02-29" in replies[-1]
         await dispatch(153,"/stats 31.02.2024 01.03.2024")
         assert "Укажите" in replies[-1]
-        await dispatch(50,"500 продукты")
-        assert "Подтвердить" in replies[-1]
-        old = next(b for b in buttons if b.startswith("save:"))
+        await dispatch(50,"500")
+        assert "500₽" in replies[-1] and "выберите категорию" in replies[-1].lower()
+        old = next(b for b in buttons if b.startswith("category:"))
         await application.shutdown()
         mock_client = bot.httpx.AsyncClient
         monkeypatch.setattr(bot.httpx,"AsyncClient",original)
@@ -221,7 +225,7 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
         await application.initialize()
         monkeypatch.setattr(bot.httpx,"AsyncClient",mock_client)
         await dispatch(68, "nav:resume", True)
-        assert "Подтвердить" in replies[-1] and "Продукты" in replies[-1]
+        assert "500₽" in replies[-1] and "выберите категорию" in replies[-1].lower()
         assert old not in buttons
         await dispatch(69,old,True)
         assert "устарела" in replies[-1]
@@ -230,8 +234,8 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
         assert "черновиков нет" in replies[-1]
         await dispatch(53,old,True)
         assert "устарела" in replies[-1]
-        await dispatch(54,"-2 500,50 такси вчера")
-        assert "2500.50" in replies[-1] and "Такси" in replies[-1]
+        await dispatch(54,"+2 500,50 зарплата вчера")
+        assert "2 500,50₽" in replies[-1] and "Зарплата" in replies[-1]
         await dispatch(55,old,True)
         assert "устарела" in replies[-1]
         await dispatch(56,"/cancel")
@@ -453,7 +457,7 @@ async def test_bot_to_ledger(client, users, issue_token, signed_miniapp, monkeyp
         rows_after = await shared("/transactions")
         assert sum(row["description"] == entry["description"] for row in rows_after) == 1
         await dispatch(528, "/history")
-        assert any("1.25" in label for label in button_labels)
+        assert any("1,25₽" in label for label in button_labels)
 
         budget = {"month": now.date().replace(day=1).isoformat(), "amount": "20.00", "currency": "RUB"}
         key = {"Idempotency-Key": str(uuid.uuid4())}
