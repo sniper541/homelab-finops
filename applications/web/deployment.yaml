@@ -28,7 +28,7 @@ spec:
 
       containers:
         - name: finops-web
-          image: ghcr.io:443/sniper541/homelab-finops/finops-web:dd8cf276a6911b5608fbdffacfd3053cced5c310
+          image: ghcr.io:443/sniper541/homelab-finops/finops-web:24c1e0e8de694ddaf4209623758c5c07d73c184f
           imagePullPolicy: Always
 
           securityContext:
