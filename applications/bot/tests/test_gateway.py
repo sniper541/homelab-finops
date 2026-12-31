@@ -223,6 +223,40 @@ class Tests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 main.parse_quick(raw)
 
+    async def test_forwarded_expense_list_uses_original_date_and_categories(self):
+        update = Update.de_json({"update_id": 45, "message": {
+            **self.msg, "text": "1 000 бензин\n\n200,50 ЕДА",
+            "forward_origin": {"type": "user", "date": 60, "sender_user": self.msg["from"]},
+        }}, self.app.bot)
+        wallets = [{"id": 8}]
+        categories = [{"id": 11, "name": "Fuel"}, {"id": 12, "name": "Food"}]
+        with patch.object(main, "api_request", AsyncMock(side_effect=[
+            wallets, categories, httpx.ReadTimeout("retry"), {"count": 2},
+        ])) as api:
+            await self.app.process_update(update)
+        first_write, retry = api.await_args_list[-2:]
+        self.assertEqual(first_write, retry)
+        self.assertEqual(first_write.args, ("POST", "/entries/batch"))
+        self.assertEqual(first_write.kwargs["update_id"], 45)
+        self.assertEqual(first_write.kwargs["json"], {"entries": [
+            dict(type="expense", wallet_id=8, category_id=11, amount="1000.00", occurred_at="1970-01-01T00:01:00+00:00"),
+            dict(type="expense", wallet_id=8, category_id=12, amount="200.50", occurred_at="1970-01-01T00:01:00+00:00"),
+        ]})
+        self.assertIn("Расходов записано: 2", parse_qs(self.calls[-1].content.decode())["text"][0])
+
+    async def test_expense_list_rejects_unknown_category_without_writes(self):
+        update = Update.de_json({"update_id": 46, "message": {
+            **self.msg, "text": "1000 бензин\n200 несуществующая",
+        }}, self.app.bot)
+        with patch.object(main, "api_request", AsyncMock(side_effect=[
+            [{"id": 8}], [{"id": 11, "name": "Бензин"}],
+        ])) as api:
+            await self.app.process_update(update)
+        self.assertEqual([call.args[0] for call in api.await_args_list], ["GET", "GET"])
+        reply = parse_qs(self.calls[-1].content.decode())["text"][0]
+        self.assertIn("Строка 2", reply)
+        self.assertIn("Список не записан", reply)
+
     async def test_month_callback(self):
         msg=AsyncMock()
         query=SimpleNamespace(answer=AsyncMock(),data="period:month")

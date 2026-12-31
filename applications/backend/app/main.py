@@ -216,6 +216,18 @@ def bot_entry(payload: Entry, key: Key, user: dict = Depends(get_bot_user)):
     return write_entry(payload, key, user, origin="telegram")
 
 
+class ExpenseBatch(RequestModel):
+    entries: list[Entry] = Field(min_length=1, max_length=50)
+
+
+@bot.post("/entries/batch")
+def bot_expense_batch(payload: ExpenseBatch, key: Key, user: dict = Depends(get_bot_user)):
+    if any(entry.type != "expense" or entry.category_id is None or entry.new_category is not None
+           for entry in payload.entries):
+        raise HTTPException(422, "Choose an existing expense category for each entry")
+    return write_entry(payload, key, user, origin="telegram")
+
+
 @bot.post("/categories/defaults")
 def bot_defaults(user: dict = Depends(get_bot_user)):
     return default_categories(user)
@@ -223,12 +235,12 @@ def bot_defaults(user: dict = Depends(get_bot_user)):
 
 def write_entry(payload, key, user, entry_id=None, origin="web"):
     uid = user["id"]
-    tags = clean_tags(payload.tags)
-    name = (payload.new_category or "").strip()
-    if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
-        raise HTTPException(422, "Choose one category")
     with get_connection() as db, scoped(db, uid) as cur:
-        def insert():
+        def insert(payload):
+            tags = clean_tags(payload.tags)
+            name = (payload.new_category or "").strip()
+            if (payload.category_id is None) != bool(name) or "\x00" in name + (payload.description or ""):
+                raise HTTPException(422, "Choose one category")
             if entry_id is not None:
                 original = cur.execute("""
                     SELECT version, deleted_at, currency FROM transactions
@@ -282,9 +294,17 @@ def write_entry(payload, key, user, entry_id=None, origin="web"):
             replace_tags(cur, uid, row["id"], tags)
             return row["id"]
 
+        if isinstance(payload, ExpenseBatch):
+            def insert_batch():
+                ids = [insert(entry) for entry in payload.entries]
+                return ids[0]
+
+            once(cur, uid, "telegram.expense_batch", key, payload, insert_batch)
+            return {"count": len(payload.entries)}
+
         action = "telegram.wallet" if origin == "telegram" else "entry"
-        result = once(cur, uid, action if entry_id is None else f"edit.{entry_id}", key, payload, insert)
-    return result
+        return once(cur, uid, action if entry_id is None else f"edit.{entry_id}", key, payload,
+                    lambda: insert(payload))
 
 
 class HistoryFilter(RequestModel):
