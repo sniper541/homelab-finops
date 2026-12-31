@@ -160,7 +160,7 @@ dashboardProviders:
       - name: finops
         orgId: 1
         folder: FinOps
-        folderUid: finops-platform
+        folderUid: finops-apps
         type: file
         disableDeletion: true
         editable: false
