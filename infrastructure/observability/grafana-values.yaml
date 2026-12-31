@@ -184,7 +184,7 @@ dashboardProviders:
         folder: TeamCity
         folderUid: finops-teamcity
         type: file
-        disableDeletion: true
+        disableDeletion: false
         editable: false
         allowUiUpdates: false
         updateIntervalSeconds: 30
